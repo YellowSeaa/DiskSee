@@ -1,0 +1,83 @@
+<p align="center">
+  <img src="Docs/Images/AppIcon.png" width="96" alt="DiskSee icon">
+</p>
+
+<h1 align="center">DiskSee</h1>
+
+<p align="center">Watch disk I/O in the Mac menu bar and see what was running when activity spiked.</p>
+
+<p align="center">
+  <a href="https://github.com/YellowSeaa/DiskSee/actions/workflows/ci.yml"><img src="https://github.com/YellowSeaa/DiskSee/actions/workflows/ci.yml/badge.svg?branch=main" alt="macOS tests and app build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-297660" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · English · <a href="#quick-start">Quick start</a> · <a href="#alerts">Alerts</a>
+</p>
+
+<p align="center">
+  <img src="Docs/Images/Overview.png" width="45%" alt="Read and write rates, activity chart, top processes and memory pressure">
+  <img src="Docs/Images/History.png" width="45%" alt="Saved activity leading up to a sustained write alert">
+</p>
+
+<p align="center"><sub>Overview and incident history with sample data. <a href="Docs/Images/Overview-Dark.png">View the dark appearance</a>.</sub></p>
+
+DiskSee is a native macOS menu bar app built with Swift, SwiftUI and AppKit. It checks reads, writes, operation counts and swap activity independently. A runaway log writer can trigger a warning even when memory pressure is normal.
+
+## Quick start
+
+You need **macOS 14 or later** and Xcode or Apple Command Line Tools with Swift 6. The app interface is in Simplified Chinese. There are no third-party dependencies.
+
+If the developer tools are missing, run `xcode-select --install` in Terminal and finish installation first.
+
+```sh
+git clone https://github.com/YellowSeaa/DiskSee.git
+cd DiskSee
+make run
+```
+
+Look for **↓ read** and **↑ write** speeds in the menu bar. DiskSee has no Dock icon. To keep it installed, quit from the right-click menu, move `dist/DiskSee.app` to Applications, then reopen it. Notifications and launch at login are both off by default.
+
+## Using DiskSee
+
+| Task | Where to look |
+| --- | --- |
+| Check a spike | Click the menu bar speeds. Pick 1 minute, 5 minutes or 1 hour. Hover for the values at a specific time. Blue is read, orange is write. |
+| Find active processes | In **活跃进程**, choose **写入** (writes), **读取** (reads) or **内存** (memory). Right-click to copy a name and PID. Click the arrow to open Activity Monitor. |
+| Review a past alert | Click the bell and expand an incident to see the preceding chart, average speeds and memory pressure. |
+| Adjust sensitivity | In settings, select **灵敏** (sensitive), **标准** (standard) or **宽松** (relaxed). Each detection category has its own switch. |
+| Save space | Enable **菜单栏只显示图标** for icon-only mode. Click the pin to keep the panel open. |
+
+## Alerts
+
+Default thresholds use decimal units. Either the sustained rate or the five-minute total can trigger an alert.
+
+| Category | 20-second average | Last 5 minutes |
+| --- | --- | --- |
+| Reads | 150 MB/s | 12 GB read |
+| Writes | 60 MB/s | 4 GB written |
+| Operations | 3,000 reads and writes per second | — |
+| Swap | Estimated 8 MB/s swapped out | Usage rises 512 MB from its low |
+
+Sustained activity must reach half the rate threshold for at least 12 of the 20 seconds. DiskSee also checks for a sixfold increase over the previous 90–300 seconds, with minimum averages of 30 MB/s for reads or 12 MB/s for writes. While the app is running, alerts in the same category are at least 10 minutes apart.
+
+Backups, compiles and file copies can trigger alerts. macOS may hide processes, and the kernel accounts for physical traffic differently from per-process I/O. Process names are clues. A swap alert alone cannot establish a memory leak.
+
+## Privacy
+
+DiskSee reads system counters locally. It requires no administrator privileges, does not inspect user file contents, never uploads monitoring data and does not stop processes. Up to one hour of live samples stays in memory. Preferences and up to 50 incidents are stored locally. Incidents may include a process name and PID. Clear them with **清空** in the bell panel.
+
+## Development
+
+| Command | Result |
+| --- | --- |
+| `make test` | Run detector, sampling, process and chart tests |
+| `make build` | Build and verify an ad hoc signed app for the current Mac architecture |
+| `make run` | Build and launch DiskSee |
+| `make preview` | Render sample screens in `.build/previews/` |
+
+[Report an issue](https://github.com/YellowSeaa/DiskSee/issues) or read the [contributing guide](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE) © 2026 YellowSeaa

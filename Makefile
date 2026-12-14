@@ -1,0 +1,21 @@
+.PHONY: build run test preview screenshots
+
+build:
+	./Scripts/build.sh
+
+run: build
+	open dist/DiskSee.app
+
+test:
+	./Scripts/test.sh
+
+preview:
+	./Scripts/build.sh debug
+	.build/preview/DiskSee.app/Contents/MacOS/DiskSee --render
+
+screenshots: preview
+	mkdir -p Docs/Images
+	cp .build/AppIcon.iconset/icon_128x128@2x.png Docs/Images/AppIcon.png
+	cp .build/previews/dashboard.png Docs/Images/Overview.png
+	cp .build/previews/dashboard-dark.png Docs/Images/Overview-Dark.png
+	cp .build/previews/history-expanded.png Docs/Images/History.png

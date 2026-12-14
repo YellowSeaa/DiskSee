@@ -1,0 +1,149 @@
+import Darwin
+import Foundation
+
+public enum Ranking: String, Codable, CaseIterable, Sendable {
+    case write = "写入", read = "读取", memory = "内存", growth = "内存增长", activity = "读写"
+}
+
+public struct ProcessHit: Identifiable, Codable, Sendable, Equatable {
+    public let id: pid_t
+    public let name: String
+    public let ranking: Ranking
+    public let value: Double
+
+    public init(id: pid_t, name: String, ranking: Ranking, value: Double) {
+        self.id = id
+        self.name = name
+        self.ranking = ranking
+        self.value = value
+    }
+}
+
+struct ProcessValues {
+    let start: UInt64
+    let read: UInt64
+    let write: UInt64
+    let memory: UInt64
+
+    func value(_ ranking: Ranking, since previous: ProcessValues?, elapsed: Double,
+               windowStart: UInt64 = .max) -> Double {
+        if ranking == .memory { return Double(memory) }
+        guard elapsed > 0 else { return 0 }
+        // Counters for processes born during the window start at zero. A missing
+        // observation of an older process must never introduce lifetime traffic.
+        if start > windowStart {
+            switch ranking {
+            case .read: return Double(read) / elapsed
+            case .write: return Double(write) / elapsed
+            case .activity: return (Double(read) + Double(write)) / elapsed
+            default: return 0
+            }
+        }
+        guard let previous, start == previous.start else { return 0 }
+        switch ranking {
+        case .memory: return Double(memory)
+        case .growth: return max(0, Double(memory) - Double(previous.memory))
+        case .read, .write, .activity:
+            let r = max(0, Double(read) - Double(previous.read))
+            let w = max(0, Double(write) - Double(previous.write))
+            return (ranking == .read ? r : ranking == .write ? w : r + w) / elapsed
+        }
+    }
+}
+
+private struct ProcessSnapshot {
+    let time: TimeInterval
+    let absoluteTime: UInt64
+    var entries: [pid_t: ProcessValues]
+
+    static func capture(time: TimeInterval) -> Self {
+        let absoluteTime = mach_absolute_time()
+        let capacity = max(128, Int(proc_listallpids(nil, 0)) + 128)
+        var pids = [pid_t](repeating: 0, count: capacity)
+        let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) }
+        var entries = Dictionary<pid_t, ProcessValues>(minimumCapacity: max(0, Int(count)))
+        for pid in pids.prefix(max(0, Int(count))) where pid > 0 {
+            var info = rusage_info_v2()
+            let result = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                    proc_pid_rusage(pid, RUSAGE_INFO_V2, $0)
+                }
+            }
+            guard result == 0 else { continue } // macOS restricts some system processes
+            entries[pid] = ProcessValues(start: info.ri_proc_start_abstime,
+                                         read: info.ri_diskio_bytesread, write: info.ri_diskio_byteswritten,
+                                         memory: info.ri_phys_footprint)
+        }
+        return Self(time: time, absoluteTime: absoluteTime, entries: entries)
+    }
+}
+
+public struct ProcessTracker {
+    private var snapshots: [ProcessSnapshot] = []
+    public var lastTime: TimeInterval? { snapshots.last?.time }
+    public init() {}
+
+    public mutating func update(at time: TimeInterval) {
+        // Keep fine detail for live rankings and sparse checkpoints for alert context.
+        if snapshots.count >= 2, let last = lastTime, time - last < 0.5 { return }
+        snapshots.append(.capture(time: time))
+        var lastKept = -Double.infinity
+        snapshots.removeAll { snapshot in
+            let age = time - snapshot.time
+            if age > 315 { return true }
+            if age > 24 && snapshot.time - lastKept < 12 { return true }
+            lastKept = snapshot.time
+            return false
+        }
+    }
+
+    public func top(_ ranking: Ranking, over seconds: Double = 6, count: Int = 3) -> [ProcessHit] {
+        guard let recent = snapshots.last else { return [] }
+        let target = recent.time - seconds
+        let old = snapshots.dropLast().min { abs($0.time - target) < abs($1.time - target) }
+        let elapsed = recent.time - (old?.time ?? recent.time)
+        var top = [(pid: pid_t, value: Double)]()
+        for (pid, data) in recent.entries {
+            let score = data.value(ranking, since: old?.entries[pid], elapsed: elapsed,
+                                   windowStart: old?.absoluteTime ?? .max)
+            guard score > 0, top.count < count || score > (top.last?.value ?? 0) else { continue }
+            let index = top.firstIndex { score > $0.value } ?? top.endIndex
+            top.insert((pid, score), at: index)
+            if top.count > count { top.removeLast() }
+        }
+        return top.map { ProcessHit(id: $0.pid, name: name(of: $0.pid), ranking: ranking, value: $0.value) }
+    }
+
+    public func evidence(for finding: Finding, context: Rates?) -> ProcessHit? {
+        let ranking: Ranking = switch finding.metric {
+        case .read: .read
+        case .write: .write
+        case .operations: .activity
+        case .swap: .growth
+        }
+        let hit = top(ranking, over: finding.seconds, count: 1).first
+        return hit?.isRelevant(to: context) == true ? hit : nil
+    }
+
+    private func name(of pid: pid_t) -> String {
+        var buffer = [UInt8](repeating: 0, count: 256)
+        let length = buffer.withUnsafeMutableBytes { proc_name(pid, $0.baseAddress, UInt32($0.count)) }
+        return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : "进程 \(pid)"
+    }
+}
+
+extension ProcessHit {
+    // Ignore a barely active process if most traffic is invisible to this user.
+    // VM growth is a separate observation, not a measure of swap bytes.
+    func isRelevant(to rates: Rates?) -> Bool {
+        switch ranking {
+        case .growth: return value >= 32 * MB
+        case .memory: return false
+        case .read: return rates.map { $0.read > 0 && value >= $0.read * 0.05 } ?? false
+        case .write: return rates.map { $0.write > 0 && value >= $0.write * 0.05 } ?? false
+        case .activity:
+            guard let rates, rates.read + rates.write > 0 else { return false }
+            return value >= (rates.read + rates.write) * 0.05
+        }
+    }
+}

@@ -1,0 +1,20 @@
+# SwiftPM, Xcode and locally packaged apps
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+dist/
+*.app/
+*.dSYM/
+
+# Machine-specific settings and signing material
+.DS_Store
+.env
+.env.*
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.log
