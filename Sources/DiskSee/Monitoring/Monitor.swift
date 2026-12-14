@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 import UserNotifications
 
-enum PanelPage { case dashboard, history, settings }
+enum PanelPage { case dashboard, history, settings, menuStyle }
 enum RangeChoice: Int, CaseIterable {
     case minute = 60, fiveMinutes = 300, hour = 3600
 
@@ -23,7 +23,16 @@ enum SummaryMode: String, Codable, CaseIterable, Sendable {
 
 struct Preferences: Codable, Sendable {
     var rules = Rules()
-    var compact = false
+    // Preserve the 1.0/1.1 icon-only choice. Keep the legacy key in sync for downgrades.
+    private(set) var compact = false
+    private var appearance: MenuStyle?
+    var menu: MenuStyle {
+        get { appearance ?? MenuStyle(layout: compact ? .icon : .stacked) }
+        set {
+            compact = newValue.layout == .icon
+            appearance = newValue
+        }
+    }
     var notifications = false
     var range: RangeChoice.RawValue = 60
     var ranking: Ranking = .write
@@ -95,6 +104,7 @@ final class Monitor {
     var growthSpan = 0.0
     private var findings: [Finding] = []
     private(set) var status = MonitorStatus()
+    private(set) var menuDisplay = MenuDisplay(style: MenuStyle(), rates: nil, capacity: nil)
     private(set) var capacity: Capacity?
     private(set) var memory = MemoryReadout()
     private var dashboard: Bool { visible && page == .dashboard }
@@ -118,8 +128,8 @@ final class Monitor {
             defaults.set(try? JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
             if oldValue.range != preferences.range { refreshChart() }
             if oldValue.rules != preferences.rules { refreshStatus() }
-            if oldValue.compact != preferences.compact || oldValue.rules != preferences.rules {
-                statusChanged?()
+            if oldValue.menu != preferences.menu || oldValue.rules != preferences.rules {
+                refreshMenu()
             }
         }
     }
@@ -149,7 +159,7 @@ final class Monitor {
     var unread: Bool {
         didSet {
             defaults.set(unread, forKey: Self.unreadKey)
-            statusChanged?()
+            refreshMenu()
         }
     }
     var loginEnabled = false
@@ -165,6 +175,15 @@ final class Monitor {
         incidents = defaults.data(forKey: Self.incidentsKey)
             .flatMap { try? decoder.decode([Incident].self, from: $0) } ?? []
         unread = defaults.bool(forKey: Self.unreadKey)
+        refreshMenu()
+    }
+
+    func refreshMenu() {
+        let image = MenuDisplay(style: preferences.menu, rates: update.sample?.disk,
+                                capacity: capacity, samples: series.samples,
+                                badge: unread || status.alert != nil || status.unavailable)
+        if image != menuDisplay { menuDisplay = image }
+        statusChanged?()
     }
 
     var range: RangeChoice {
@@ -264,7 +283,7 @@ final class Monitor {
             }
         }
         refreshChart()
-        statusChanged?()
+        refreshMenu()
     }
 
     // Leave running values in memory. Write only at the start and end of an incident.

@@ -36,18 +36,41 @@ cd DiskSee
 make run
 ```
 
-Look for **↓ read** and **↑ write** speeds in the menu bar. DiskSee has no Dock icon. To keep it installed, quit from the right-click menu, move `dist/DiskSee.app` to Applications, then reopen it. Notifications and launch at login are both off by default.
+Look for a drive in the menu bar. The default layout shows **读** (read) above **写** (write). K, M and G mean KB/s, MB/s and GB/s. DiskSee has no Dock icon. To keep it installed, quit from the right-click menu, move `dist/DiskSee.app` to Applications, then reopen it. Notifications and launch at login are both off by default.
+
+## Menu bar styles
+
+Open the gear menu and select **菜单栏样式** to preview and apply changes. You can also right-click the menu bar item to switch layouts. Pick a drive, platter or disk stack. Choose Chinese labels or R/W, with optional blue read and orange write accents.
+
+| Layout | Display |
+| --- | --- |
+| 双行读写 / 横排读写 | Read and write speeds in two rows or one larger line |
+| 只看读取 / 只看写入 / 读写合计 | Reads, writes or combined throughput |
+| 活动图 | The last 30 seconds of activity, reads above writes. Both rows share a scale with two seconds per column. |
+| 启动盘占用 / 仅图标 | Startup disk usage or just the icon. Hover for live read and write speeds. |
+
+An orange dot on the disk indicates an active or unread alert, or unavailable I/O data. Style changes leave sampling and alert rules intact. **恢复默认** resets only the menu bar appearance.
+
+<details>
+<summary>View light and dark examples</summary>
+
+<p align="center">
+  <img src="Docs/Images/MenuStyles.png" width="45%" alt="Eight menu bar layouts with Chinese labels">
+  <img src="Docs/Images/MenuStyles-Dark.png" width="45%" alt="Disk stack with blue and orange R/W labels">
+</p>
+
+</details>
 
 ## Using DiskSee
 
 | Task | Where to look |
 | --- | --- |
-| Check a spike | Click the menu bar speeds. Pick 1 minute, 5 minutes or 1 hour. Hover for the values at a specific time. Blue is read, orange is write. |
+| Check a spike | Click the menu bar icon. Pick 1 minute, 5 minutes or 1 hour. Hover for the values at a specific time. Blue is read, orange is write. |
 | Measure the selected interval | Click **本次累计** in the footer to switch from session totals to **时段总量** (total bytes) or **时段峰值** (peak sampled speeds) for the selected chart range. |
 | Find active processes | In **活跃进程**, choose **写入** (writes), **读取** (reads), **内存** (memory) or **增长** (net memory growth over up to five minutes). Right-click to copy a name and PID. Click the arrow to open Activity Monitor. |
 | Review a past alert | Click a diamond on the chart or filter by category in the bell panel. Each new record shows activity before the alert and tracks volume and peak rates while the alert stays active. |
 | Adjust sensitivity | In settings, select **灵敏** (sensitive), **标准** (standard) or **宽松** (relaxed). Each detection category has its own switch. |
-| Save space | Enable **菜单栏只显示图标** for icon-only mode. Click the pin to keep the panel open. |
+| Save space | Right-click and select **菜单栏样式** → **仅图标** for icon-only mode. Click the pin to keep the panel open. |
 
 ## Alerts
 

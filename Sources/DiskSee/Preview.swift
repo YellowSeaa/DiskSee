@@ -117,20 +117,13 @@ func renderPreviews() {
     monitor.historyFilter = .read
     capture("filtered-empty", .history)
     monitor.historyFilter = nil
-    for compact in [true, false] {
-        let image = StatusImage.draw(read: "8.3M", write: "126K", compact: compact, badge: false)
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 240, pixelsHigh: 88,
-                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        bitmap.size = NSSize(width: 60, height: 22)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        NSColor.white.setFill()
-        NSRect(origin: .zero, size: bitmap.size).fill()
-        image.draw(at: NSPoint(x: 5, y: 0), from: .zero, operation: .sourceOver, fraction: 1)
-        NSGraphicsContext.restoreGraphicsState()
-        try! bitmap.representation(using: .png, properties: [:])!
-            .write(to: directory.appendingPathComponent(compact ? "compact.png" : "rates.png"))
-    }
+    monitor.preferences.menu = MenuStyle()
+    monitor.refreshMenu()
+    capture("menu-style", .menuStyle)
+    monitor.preferences.menu = MenuStyle(layout: .inline, symbol: .stack, labels: .latin, colored: true)
+    capture("menu-style-dark", .menuStyle, dark: true)
+    monitor.preferences.menu = MenuStyle(layout: .activity, symbol: .platter, colored: true)
+    monitor.unread = true
+    capture("menu-style-activity", .menuStyle, dark: true)
 }
 #endif

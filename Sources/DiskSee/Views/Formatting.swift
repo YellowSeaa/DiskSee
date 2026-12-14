@@ -26,12 +26,16 @@ struct Quantity: Sendable {
     }
 
     static func menu(_ bytes: Double?) -> String {
-        guard let bytes else { return "—" }
+        guard let bytes, bytes.isFinite, bytes >= 0 else { return "—" }
         if bytes < 1 { return "0K" }
-        let result = Quantity(bytes)
-        let digits = Double(result.number) ?? 0
-        let value = String(format: digits < 9.95 && result.unit != "B" ? "%.1f" : "%.0f", digits)
-        return value + result.unit.prefix(1)
+        var scaled = bytes
+        for unit in ["B", "K", "M", "G", "T", "P"] {
+            if scaled < 999.5 {
+                return String(format: scaled < 9.95 && unit != "B" ? "%.1f" : "%.0f", scaled) + unit
+            }
+            scaled /= 1000
+        }
+        return "999P"
     }
 }
 

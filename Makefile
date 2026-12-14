@@ -23,6 +23,8 @@ screenshots: preview
 	cp .build/previews/dashboard-dark.png Docs/Images/Overview-Dark.png
 	cp .build/previews/history-expanded.png Docs/Images/History.png
 	cp .build/previews/growth.png Docs/Images/Growth.png
+	cp .build/previews/menu-style.png Docs/Images/MenuStyles.png
+	cp .build/previews/menu-style-dark.png Docs/Images/MenuStyles-Dark.png
 
 DURATION ?= 30
 profile:

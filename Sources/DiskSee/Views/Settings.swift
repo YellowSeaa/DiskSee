@@ -7,6 +7,20 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
+                Button { monitor.page = .menuStyle } label: {
+                    HStack(spacing: 9) {
+                        Text("菜单栏样式").font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        MenuThumbnail(display: .example(monitor.preferences.menu))
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                    }
+                    .padding(.horizontal, 15).frame(height: 48).tile()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(monitor.preferences.menu.layout.title)
+                .help("选择菜单栏布局、磁盘图标和读写标记")
                 VStack(spacing: 12) {
                     HStack {
                         Text("检测灵敏度").font(.system(size: 13, weight: .semibold))
@@ -32,8 +46,6 @@ struct SettingsView: View {
                 }
                 .padding(15).tile()
                 VStack(spacing: 12) {
-                    setting("菜单栏只显示图标", isOn: $monitor.preferences.compact)
-                    Divider()
                     setting("发送系统通知", detail: monitor.notificationMessage,
                             isOn: Binding(get: { monitor.preferences.notifications },
                                           set: { monitor.changeNotifications($0) }))

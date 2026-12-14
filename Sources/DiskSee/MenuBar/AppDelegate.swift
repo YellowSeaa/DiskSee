@@ -7,7 +7,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     private let popover = NSPopover()
     private var item: NSStatusItem!
     private let readout = StatusReadout()
-    private var previousLabel: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -64,6 +63,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
             let menu = NSMenu()
             menu.addItem(withTitle: "打开活动监视器", action: #selector(activityMonitor), keyEquivalent: "").target = self
             menu.addItem(withTitle: "异常记录", action: #selector(history), keyEquivalent: "").target = self
+            let styles = NSMenu()
+            for layout in MenuLayout.allCases {
+                let option = styles.addItem(withTitle: layout.title, action: #selector(selectLayout(_:)), keyEquivalent: "")
+                option.target = self
+                option.representedObject = layout.rawValue
+                option.state = monitor.preferences.menu.layout == layout ? .on : .off
+            }
+            styles.addItem(.separator())
+            styles.addItem(withTitle: "图标与配色…", action: #selector(menuStyle), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "菜单栏样式", action: nil, keyEquivalent: "").submenu = styles
             menu.addItem(withTitle: "设置…", action: #selector(settings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "退出 DiskSee", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -82,6 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
+    @objc private func selectLayout(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let layout = MenuLayout(rawValue: raw) else { return }
+        monitor.preferences.menu.layout = layout
+    }
+
+    @objc private func menuStyle() { show(.menuStyle) }
     @objc private func settings() { show(.settings) }
     @objc private func history() { show(.history) }
 
@@ -104,18 +119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         guard let button = item?.button else { return }
         let sample = monitor.update.sample
         let rates = sample?.disk
-        let read = Quantity.menu(rates?.read)
-        let write = Quantity.menu(rates?.write)
-        let warning = !monitor.active.isEmpty || (sample != nil && rates == nil)
-        let badge = warning || monitor.unread
-        let compact = monitor.preferences.compact
-        let label = (compact ? "compact" : "\(read) \(write)") + (badge ? "!" : "")
-        if previousLabel != label {
-            readout.update(item: item, read: read, write: write, compact: compact, badge: badge)
-            previousLabel = label
+        readout.update(item: item, display: monitor.menuDisplay)
+        var info = "读取 \(Quantity(rates?.read, rate: true).text)   写入 \(Quantity(rates?.write, rate: true).text)"
+        if case .used(let percent) = monitor.menuDisplay.value, let percent {
+            info = "启动盘已用 \(percent)%   " + info
         }
-        let info = "读取 \(Quantity(rates?.read, rate: true).text)   写入 \(Quantity(rates?.write, rate: true).text)"
-        let detail = monitor.active.first?.detail ?? (monitor.unread ? "有新的异常记录" : "点击查看详情，右键打开菜单")
+        let detail = monitor.active.first?.detail ?? (monitor.unread ? "有新的异常记录" : "点击查看详情，右键切换菜单栏样式")
         button.toolTip = "DiskSee  ·  \(info)\n\(detail)"
         button.setAccessibilityValue(info)
     }

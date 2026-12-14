@@ -16,6 +16,7 @@ struct Panel: View {
                     Dashboard(monitor: monitor)
                 }
             case .settings: SettingsView(monitor: monitor)
+            case .menuStyle: MenuStyleView(monitor: monitor)
             case .history: HistoryView(monitor: monitor)
             }
         }
@@ -34,9 +35,11 @@ struct Panel: View {
                 Text("DiskSee").font(.system(size: 17, weight: .bold, design: .rounded))
                 status
             } else {
-                IconButton(symbol: "chevron.left", title: "返回概览") { monitor.page = .dashboard }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command])
-                Text(monitor.page == .settings ? "设置" : "异常记录")
+                IconButton(symbol: "chevron.left", title: monitor.page == .menuStyle ? "返回设置" : "返回概览") {
+                    monitor.page = monitor.page == .menuStyle ? .settings : .dashboard
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command])
+                Text(monitor.page == .settings ? "设置" : monitor.page == .menuStyle ? "菜单栏样式" : "异常记录")
                     .font(.system(size: 16, weight: .semibold))
             }
             Spacer(minLength: 0)
@@ -50,7 +53,7 @@ struct Panel: View {
                            badge: monitor.unread || monitor.status.alert != nil) {
                     monitor.page = monitor.page == .history ? .dashboard : .history
                 }
-                IconButton(symbol: "gearshape", title: "设置", selected: monitor.page == .settings, size: 15) {
+                IconButton(symbol: "gearshape", title: "设置", selected: monitor.page == .settings || monitor.page == .menuStyle, size: 15) {
                     monitor.page = monitor.page == .settings ? .dashboard : .settings
                 }.keyboardShortcut(",", modifiers: .command)
             }
