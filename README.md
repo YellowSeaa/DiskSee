@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  简体中文 · <a href="README.en.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="Docs/Monitoring.md">检测规则</a>
+  简体中文 · <a href="README.en.md">English</a> · <a href="https://github.com/YellowSeaa/DiskSee/releases/latest/download/DiskSee-macOS-universal.dmg">下载 Mac 版</a> · <a href="#快速开始">安装指南</a> · <a href="Docs/Monitoring.md">检测规则</a>
 </p>
 
 <p align="center">
@@ -26,19 +26,26 @@ DiskSee 是用 Swift、SwiftUI 和 AppKit 编写的原生 macOS 菜单栏应用�
 
 ## 快速开始
 
-需要 **macOS 14 或更高版本**，以及带 Swift 6 的 Xcode 或 Apple Command Line Tools。应用界面为简体中文，无第三方依赖。
+支持 **macOS 14 及以上版本**，兼容 Apple 芯片和 Intel Mac。界面为简体中文。以下安装方式任选一种，无需 Xcode。
 
-在终端运行以下命令。如果还没有开发工具，先运行 `xcode-select --install`，等安装完成后再继续。
+**直接下载**　[下载 DMG](https://github.com/YellowSeaa/DiskSee/releases/latest/download/DiskSee-macOS-universal.dmg)，打开后将 DiskSee 拖入「应用程序」。也可以下载 [ZIP](https://github.com/YellowSeaa/DiskSee/releases/latest/download/DiskSee-macOS-universal.zip) 并解压。[发布页](https://github.com/YellowSeaa/DiskSee/releases/latest) 提供两个文件的 SHA-256 校验值。
+
+**Homebrew**　通过[项目维护的安装源](https://github.com/YellowSeaa/homebrew-tap)安装。在终端运行以下命令即可。
 
 ```sh
-git clone https://github.com/YellowSeaa/DiskSee.git
-cd DiskSee
-make run
+brew install --cask yellowseaa/tap/disksee
 ```
 
-启动后，在 Mac 菜单栏找到硬盘图标。默认双行显示，**上行「读」是磁盘读取，下行「写」是磁盘写入**。K、M、G 分别代表 KB/s、MB/s、GB/s。DiskSee 没有单独的 Dock 图标。
+**首次打开**　从「应用程序」打开 DiskSee。下载版和 Homebrew 版使用同一份应用，只有临时签名，未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认来源。确认信任后，可按 [Apple 的说明](https://support.apple.com/zh-cn/102445)，在「系统设置 → 隐私与安全性」中为 DiskSee 选择「仍要打开」。也可以[从源码构建](#开发与贡献)。
 
-构建产物是 `dist/DiskSee.app`。如果打算长期使用，先右键点击菜单栏读数退出应用，再将它拖到「应用程序」文件夹并重新打开。系统通知和登录时启动默认关闭，可在齿轮菜单中开启。
+启动后，在菜单栏找到硬盘图标。默认双行显示，**上行「读」是磁盘读取，下行「写」是磁盘写入**。K、M、G 分别代表 KB/s、MB/s、GB/s。DiskSee 没有单独的 Dock 图标。系统通知和登录时启动默认关闭，可在齿轮菜单中开启。
+
+**更新与卸载**　先右键点击菜单栏图标，退出 DiskSee。手动安装的用户可用新版本替换旧应用。改用 Homebrew 前，请先移走手动安装的副本，避免同时出现两份。普通卸载会保留设置和异常记录。
+
+| Homebrew 操作 | 命令 |
+| --- | --- |
+| 更新 | `brew update && brew upgrade --cask yellowseaa/tap/disksee` |
+| 卸载 | `brew uninstall --cask yellowseaa/tap/disksee` |
 
 ## 菜单栏样式
 
@@ -90,11 +97,22 @@ DiskSee 在本机读取系统计数器，无需管理员权限。它不读取用
 
 ## 开发与贡献
 
+从源码构建需要带 Swift 6 的 Xcode 或 Apple Command Line Tools，无第三方依赖。如果还没有开发工具，可先运行 `xcode-select --install`。
+
+```sh
+git clone https://github.com/YellowSeaa/DiskSee.git
+cd DiskSee
+make run
+```
+
+构建产物位于 `dist/DiskSee.app`。打开本地构建前，请退出正在运行的版本。
+
 | 命令 | 用途 |
 | --- | --- |
 | `make test` | 运行检测规则、系统采样、进程和历史曲线测试 |
 | `make build` | 构建当前 Mac 架构的应用并验证本机临时签名 |
 | `make universal` | 生成同时支持 Apple Silicon 和 Intel 的 `dist/universal/DiskSee.app` |
+| `make package` | 在 `dist/release/` 生成并验证通用版 DMG、ZIP 和 SHA-256 校验文件 |
 | `make run` | 构建并打开应用 |
 | `make profile` | 测量运行中的 DiskSee，默认用 30 秒统计 CPU、内存和进程写入量 |
 | `make preview` | 用演示数据在 `.build/previews/` 渲染界面 |

@@ -31,10 +31,14 @@ jobs:
           sw_vers
           uname -m
           swift --version
-      - name: Run tests
-        run: make test
-      - name: Build and verify the universal app bundle
+      - name: Run app and tap update tests
         run: |
-          make universal
-          test -x dist/universal/DiskSee.app/Contents/MacOS/DiskSee
-          test -s dist/universal/DiskSee.app/Contents/Resources/AppIcon.icns
+          make test
+          python3 -B -m unittest discover -s Tests/Distribution
+      - name: Build and verify the universal DMG and ZIP
+        run: |
+          make package
+          if ./Scripts/package.sh v0.0.0-invalid; then
+            echo "Packaging accepted a mismatched release tag" >&2
+            exit 1
+          fi

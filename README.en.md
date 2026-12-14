@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · English · <a href="#quick-start">Quick start</a> · <a href="#alerts">Alerts</a>
+  <a href="README.md">简体中文</a> · English · <a href="https://github.com/YellowSeaa/DiskSee/releases/latest/download/DiskSee-macOS-universal.dmg">Download for Mac</a> · <a href="#quick-start">Installation</a> · <a href="#alerts">Alerts</a>
 </p>
 
 <p align="center">
@@ -26,17 +26,26 @@ DiskSee is a native macOS menu bar app built with Swift, SwiftUI and AppKit. It 
 
 ## Quick start
 
-You need **macOS 14 or later** and Xcode or Apple Command Line Tools with Swift 6. The app interface is in Simplified Chinese. There are no third-party dependencies.
+DiskSee runs on **macOS 14 or later** on Apple silicon and Intel Macs. The interface is in Simplified Chinese. Choose one installation method. Neither requires Xcode.
 
-If the developer tools are missing, run `xcode-select --install` in Terminal and finish installation first.
+**Direct download**　[Download the DMG](https://github.com/YellowSeaa/DiskSee/releases/latest/download/DiskSee-macOS-universal.dmg), open it and drag DiskSee to Applications. A [ZIP archive](https://github.com/YellowSeaa/DiskSee/releases/latest/download/DiskSee-macOS-universal.zip) is also available. The [release page](https://github.com/YellowSeaa/DiskSee/releases/latest) lists SHA-256 checksums for both downloads.
+
+**Homebrew**　Install from the [project's third-party tap](https://github.com/YellowSeaa/homebrew-tap).
 
 ```sh
-git clone https://github.com/YellowSeaa/DiskSee.git
-cd DiskSee
-make run
+brew install --cask yellowseaa/tap/disksee
 ```
 
-Look for a drive in the menu bar. The default layout shows **读** (read) above **写** (write). K, M and G mean KB/s, MB/s and GB/s. DiskSee has no Dock icon. To keep it installed, quit from the right-click menu, move `dist/DiskSee.app` to Applications, then reopen it. Notifications and launch at login are both off by default.
+**First launch**　Open DiskSee in Applications. Both methods install the same ad hoc signed app. It has not been notarized by Apple. If macOS cannot verify the developer, check the source first. If you trust this copy, follow [Apple's instructions](https://support.apple.com/102445) to select **Open Anyway** for DiskSee in System Settings → Privacy & Security. You can also [build from source](#development).
+
+Look for a drive in the menu bar. The default layout shows **读** (read) above **写** (write). K, M and G mean KB/s, MB/s and GB/s. DiskSee has no Dock icon. Notifications and launch at login are both off by default.
+
+**Updates and removal**　Right-click the menu bar item and quit DiskSee first. For manual installs, replace the old app with the new one. Move any manually installed copy aside before switching to Homebrew. A normal uninstall keeps preferences and incident history.
+
+| Homebrew action | Command |
+| --- | --- |
+| Update | `brew update && brew upgrade --cask yellowseaa/tap/disksee` |
+| Uninstall | `brew uninstall --cask yellowseaa/tap/disksee` |
 
 ## Menu bar styles
 
@@ -93,11 +102,22 @@ DiskSee reads system counters locally. It requires no administrator privileges, 
 
 ## Development
 
+Building from source requires Xcode or Apple Command Line Tools with Swift 6. There are no third-party dependencies. If needed, run `xcode-select --install` first. Quit any running copy before launching a local build.
+
+```sh
+git clone https://github.com/YellowSeaa/DiskSee.git
+cd DiskSee
+make run
+```
+
+The local build is at `dist/DiskSee.app`.
+
 | Command | Result |
 | --- | --- |
 | `make test` | Run detector, sampling, process and chart tests |
 | `make build` | Build and verify an ad hoc signed app for the current Mac architecture |
 | `make universal` | Build `dist/universal/DiskSee.app` for both Apple silicon and Intel Macs |
+| `make package` | Create and verify the universal DMG, ZIP and SHA-256 checksums in `dist/release/` |
 | `make run` | Build and launch DiskSee |
 | `make profile` | Measure the running app’s CPU use, physical memory footprint and attributed disk writes for 30 seconds |
 | `make preview` | Render sample screens in `.build/previews/` |

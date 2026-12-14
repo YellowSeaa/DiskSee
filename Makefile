@@ -1,10 +1,20 @@
-.PHONY: build universal run test preview screenshots profile
+.PHONY: build universal package publish sync-tap run test preview screenshots profile
 
 build:
 	./Scripts/build.sh
 
 universal:
 	./Scripts/build.sh universal
+
+package: universal
+	./Scripts/package.sh
+
+publish:
+	./Scripts/publish.sh
+	$(MAKE) sync-tap
+
+sync-tap:
+	python3 Scripts/update_tap.py
 
 run: build
 	open dist/DiskSee.app

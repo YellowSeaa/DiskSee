@@ -25,10 +25,30 @@ Use a Mac with macOS 14 or newer and a Swift 6 toolchain. The Swift package has 
 3. For interface changes, run `make preview` in a graphical macOS session. Inspect both appearances in `.build/previews/`. Use `make screenshots` to refresh the README images if the public screenshots need to change.
 4. Explain the behavior you changed and how you tested it in the pull request. Update both READMEs and the [monitoring guide](Docs/Monitoring.md) if you change the documented defaults.
 
-GitHub Actions runs the tests on Intel Macs with macOS 15 and 26. It also runs `make universal` to build both architectures, verify the bundle signature and check that the executable contains the arm64 and x86_64 slices. Run `make test` on an Apple silicon Mac to exercise the probes there natively.
+GitHub Actions runs the tests on Intel Macs with macOS 15 and 26. It also runs `make package` to build and compare the two downloads. Run `make test` on an Apple silicon Mac to exercise the probes there natively.
 
 The bundled preview uses [sample data](Sources/DiskSee/Preview.swift) and a separate bundle identifier. Keep build products, signing material and live monitoring records out of commits.
 
+## Releases
+
+For a local check, run `make package`. The DMG and ZIP in `dist/release/` each contain the same universal, ad hoc signed app with its MIT license. The packaging scripts verify the version, both architectures, the signatures and the SHA-256 checksums. The app has no Developer ID signature or Apple notarization. Keep the first-launch guidance in both READMEs and the release notes.
+
+For a stable release, use a Mac with Python 3 and an authenticated GitHub CLI that can write to this project and [the Homebrew tap](https://github.com/YellowSeaa/homebrew-tap).
+
+1. Increment both version fields in `Resources/Info.plist`, commit and push. Wait for the macOS checks.
+2. From that commit, create and push an annotated tag matching the short version.
+3. Run `make publish` to test an isolated export of the tag, create a release with its downloads attached, then update Homebrew. Use `make publish NOTES=/path/to/notes.md` for custom notes.
+
+```sh
+tag="v$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
+git tag -a "$tag" -m "DiskSee $tag"
+git push origin "refs/tags/$tag"
+make publish
+```
+
+When publishing directly on GitHub, [Mac downloads](.github/workflows/release.yml) builds missing downloads from the published tag or verifies a complete set. It stops on a partial upload and never replaces existing files. After the workflow succeeds, run `make sync-tap` locally to update the tap using your GitHub CLI login. You can also use this command to retry the tap step alone. The workflow has no credentials for the tap.
+
+The tap update reads the latest stable release, verifies the downloads against GitHub's digests and `SHA256SUMS`, and pins the ZIP checksum. It refuses downgrades or a changed checksum for the same version. Use a new version to publish a changed binary. Test this logic with `python3 -B -m unittest discover -s Tests/Distribution`.
 
 ## Checking resource use
 

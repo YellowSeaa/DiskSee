@@ -1,0 +1,71 @@
+name: Mac downloads
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to package or verify (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  downloads:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check release and existing files
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          info=$(gh release view "$TAG" --json isDraft,assets)
+          jq -e '.isDraft == false' <<< "$info"
+          count=$(jq '[.assets[].name | select(. == "DiskSee-macOS-universal.dmg" or . == "DiskSee-macOS-universal.zip" or . == "SHA256SUMS")] | length' <<< "$info")
+          case "$count" in
+            0) echo 'build=true' >> "$GITHUB_OUTPUT" ;;
+            3) echo 'build=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo "Partial release. Check existing assets before retrying." >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test and package the tagged source
+        if: steps.release.outputs.build == 'true'
+        run: |
+          set -o pipefail
+          tools="$PWD/Scripts"
+          mkdir "$RUNNER_TEMP/source"
+          git archive "refs/tags/$TAG" | tar -xf - -C "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          make test universal
+          "$tools/package.sh" "$TAG"
+      - name: Attach missing downloads without replacing existing files
+        if: steps.release.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/source/dist/release"
+          gh release upload "$TAG" DiskSee-macOS-universal.dmg DiskSee-macOS-universal.zip SHA256SUMS
+      - name: Verify the published downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --dir "$RUNNER_TEMP/download" \
+            --pattern DiskSee-macOS-universal.dmg --pattern DiskSee-macOS-universal.zip --pattern SHA256SUMS
+          ./Scripts/verify-package.sh "$RUNNER_TEMP/download" "$TAG"
