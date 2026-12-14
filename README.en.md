@@ -20,7 +20,7 @@
   <img src="Docs/Images/History.png" width="45%" alt="Saved activity leading up to a sustained write alert">
 </p>
 
-<p align="center"><sub>Overview and incident history with sample data. <a href="Docs/Images/Overview-Dark.png">View the dark appearance</a>.</sub></p>
+<p align="center"><sub>Overview and incident history with sample data. <a href="Docs/Images/Overview-Dark.png">View the dark appearance</a> or the <a href="Docs/Images/Growth.png">growth ranking and incident markers</a>.</sub></p>
 
 DiskSee is a native macOS menu bar app built with Swift, SwiftUI and AppKit. It checks reads, writes, operation counts and swap activity independently. A runaway log writer can trigger a warning even when memory pressure is normal.
 
@@ -43,8 +43,9 @@ Look for **↓ read** and **↑ write** speeds in the menu bar. DiskSee has no D
 | Task | Where to look |
 | --- | --- |
 | Check a spike | Click the menu bar speeds. Pick 1 minute, 5 minutes or 1 hour. Hover for the values at a specific time. Blue is read, orange is write. |
-| Find active processes | In **活跃进程**, choose **写入** (writes), **读取** (reads) or **内存** (memory). Right-click to copy a name and PID. Click the arrow to open Activity Monitor. |
-| Review a past alert | Click the bell and expand an incident to see the preceding chart, average speeds and memory pressure. |
+| Measure the selected interval | Click **本次累计** in the footer to switch from session totals to **时段总量** (total bytes) or **时段峰值** (peak sampled speeds) for the selected chart range. |
+| Find active processes | In **活跃进程**, choose **写入** (writes), **读取** (reads), **内存** (memory) or **增长** (net memory growth over up to five minutes). Right-click to copy a name and PID. Click the arrow to open Activity Monitor. |
+| Review a past alert | Click a diamond on the chart or filter by category in the bell panel. Each new record shows activity before the alert and tracks volume and peak rates while the alert stays active. |
 | Adjust sensitivity | In settings, select **灵敏** (sensitive), **标准** (standard) or **宽松** (relaxed). Each detection category has its own switch. |
 | Save space | Enable **菜单栏只显示图标** for icon-only mode. Click the pin to keep the panel open. |
 
@@ -65,7 +66,7 @@ Backups, compiles and file copies can trigger alerts. macOS may hide processes, 
 
 ## Privacy
 
-DiskSee reads system counters locally. It requires no administrator privileges, does not inspect user file contents, never uploads monitoring data and does not stop processes. Up to one hour of live samples stays in memory. Preferences and up to 50 incidents are stored locally. Incidents may include a process name and PID. Clear them with **清空** in the bell panel.
+DiskSee reads system counters locally. It requires no administrator privileges, does not inspect user file contents, never uploads monitoring data and does not stop processes. Up to one hour of live samples stays in memory. Preferences and up to 50 incidents are stored locally. Incidents may include a process name and PID. Use **清空** to clear the history or filter by category and choose **清空此类** to delete that category only.
 
 ## Development
 
@@ -75,6 +76,7 @@ DiskSee reads system counters locally. It requires no administrator privileges, 
 | `make build` | Build and verify an ad hoc signed app for the current Mac architecture |
 | `make universal` | Build `dist/universal/DiskSee.app` for both Apple silicon and Intel Macs |
 | `make run` | Build and launch DiskSee |
+| `make profile` | Measure the running app’s CPU use, physical memory footprint and attributed disk writes for 30 seconds |
 | `make preview` | Render sample screens in `.build/previews/` |
 
 [Report an issue](https://github.com/YellowSeaa/DiskSee/issues) or read the [contributing guide](CONTRIBUTING.md).

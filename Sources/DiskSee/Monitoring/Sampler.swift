@@ -7,9 +7,13 @@ actor Sampler {
     private var tracker = ProcessTracker()
     private var capacity: Capacity?
     private var capacityTime = -Double.infinity
-    private var processes = [Ranking: [ProcessHit]]()
+    func rankings() -> (rows: [Ranking: [ProcessHit]], span: Double) {
+        let rows = [Ranking.write: tracker.top(.write), .read: tracker.top(.read),
+                    .memory: tracker.top(.memory), .growth: tracker.top(.growth, over: 300)]
+        return (rows, tracker.span(over: 300))
+    }
 
-    func tick(rules: Rules, visible: Bool, reset: Bool) -> Update {
+    func tick(rules: Rules, dashboard: Bool, reset: Bool) -> Update {
         if reset { meter = RateMeter() }
         let input = SystemProbe.read()
         let now = input.time
@@ -17,19 +21,23 @@ actor Sampler {
         if sample == nil {
             detector.reset()
             tracker = ProcessTracker()
-            processes = [:]
             capacityTime = -.infinity
         }
-        if now - capacityTime >= (visible ? 10 : 60) {
+        if now - capacityTime >= (dashboard ? 10 : 60) {
             capacity = SystemProbe.capacity()
             capacityTime = now
         }
         let detection = sample.map { detector.add($0, rules: rules) } ?? Detection()
-        if now - (tracker.lastTime ?? -.infinity) >= (visible ? 1.9 : 5.9) || !detection.started.isEmpty {
+        // Collect evidence in the background without computing invisible rankings.
+        // Shorten the checkpoint interval when the disk or swap is busy.
+        let disk = sample?.disk
+        let busy = (disk?.write ?? 0) + (disk?.read ?? 0) >= 8 * MB ||
+            (disk?.operations ?? 0) >= 1_000 || (sample?.swapOut ?? 0) > 0
+        let interval = dashboard ? 1.9 : busy ? 5.9 : 9.9
+        var result: (rows: [Ranking: [ProcessHit]], span: Double)?
+        if now - (tracker.lastTime ?? -.infinity) >= interval || !detection.started.isEmpty {
             tracker.update(at: now)
-            for ranking in [Ranking.write, .read, .memory] {
-                processes[ranking] = tracker.top(ranking)
-            }
+            if dashboard { result = rankings() }
         }
         let incidents = detection.started.map {
             let context = detector.context(for: $0)
@@ -37,6 +45,7 @@ actor Sampler {
                             pressure: input.memory.pressure, swapUsed: sample?.swapUsed, context: context)
         }
         return Update(sample: sample, capacity: capacity,
-                      detection: detection, incidents: incidents, processes: processes)
+                      detection: detection, incidents: incidents, processes: result?.rows,
+                      growthSpan: result?.span ?? 0)
     }
 }

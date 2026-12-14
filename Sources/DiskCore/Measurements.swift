@@ -32,7 +32,7 @@ public struct MemoryStats: Sendable {
     }
 }
 
-public struct Capacity: Sendable {
+public struct Capacity: Sendable, Equatable {
     public let total: Double
     public let available: Double
 

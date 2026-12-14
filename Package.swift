@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "DiskCore"),
         .executableTarget(name: "DiskSee", dependencies: ["DiskCore"]),
-        .testTarget(name: "DiskCoreTests", dependencies: ["DiskCore"])
+        .testTarget(name: "DiskCoreTests", dependencies: ["DiskCore"]),
+        .testTarget(name: "DiskSeeTests", dependencies: ["DiskCore", "DiskSee"])
     ]
 )

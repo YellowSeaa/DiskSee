@@ -47,7 +47,7 @@ struct Panel: View {
                 }
                 IconButton(symbol: monitor.page == .history ? "bell.fill" : "bell",
                            title: "异常记录", selected: monitor.page == .history,
-                           badge: monitor.unread || !monitor.active.isEmpty) {
+                           badge: monitor.unread || monitor.status.alert != nil) {
                     monitor.page = monitor.page == .history ? .dashboard : .history
                 }
                 IconButton(symbol: "gearshape", title: "设置", selected: monitor.page == .settings, size: 15) {
@@ -60,11 +60,9 @@ struct Panel: View {
     }
 
     private var status: some View {
-        let active = monitor.active.first
-        let sample = monitor.update.sample
-        let unavailable = sample != nil && sample?.disk == nil
-        let text = active?.title ?? (unavailable ? "读写不可用" : sample == nil ? "采样中" : "监测中")
-        let color = active != nil || unavailable ? Palette.write : Palette.success
+        let status = monitor.status
+        let text = status.alert ?? (status.unavailable ? "读写不可用" : status.starting ? "采样中" : "监测中")
+        let color = status.alert != nil || status.unavailable ? Palette.write : Palette.success
         return Button {
             monitor.page = .history
         } label: {
@@ -77,7 +75,7 @@ struct Panel: View {
             .background(color.opacity(0.095), in: Capsule())
         }
         .buttonStyle(.plain)
-        .help(unavailable ? "系统没有返回磁盘计数。请确认已连接可监测的磁盘。" : "查看异常记录")
+        .help(status.unavailable ? "系统没有返回磁盘计数。请确认已连接可监测的磁盘。" : "查看异常记录")
     }
 }
 
@@ -89,16 +87,11 @@ private struct Dashboard: View {
             ThroughputCard(monitor: monitor)
             ProcessCard(monitor: monitor)
             HStack(spacing: 10) {
-                capacity
-                memory
+                CapacityTile(monitor: monitor)
+                MemoryTile(monitor: monitor)
             }
             HStack(spacing: 7) {
-                HStack(spacing: 7) {
-                    Text("本次累计").font(.system(size: 11))
-                    total("arrow.down", bytes: monitor.totalRead, color: Palette.read)
-                    total("arrow.up", bytes: monitor.totalWrite, color: Palette.write)
-                }
-                .help("从打开 DiskSee 起，所有已统计磁盘的读写总量")
+                SummaryMenu(monitor: monitor)
                 Spacer()
                 IconButton(symbol: "power", title: "退出 DiskSee", size: 13) { NSApp.terminate(nil) }
             }
@@ -107,16 +100,56 @@ private struct Dashboard: View {
             .frame(height: 23)
         }
     }
+}
 
-    private func total(_ icon: String, bytes: Double, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 10, weight: .bold)).foregroundStyle(color)
-            Text(Quantity(bytes).text).numeric(size: 11)
+private struct SummaryMenu: View {
+    let monitor: Monitor
+
+    var body: some View {
+        let mode = monitor.preferences.summary ?? .session
+        let rates = mode == .peak ? monitor.chart.peaks : monitor.chart.totals
+        let read = mode == .session ? monitor.totalRead : rates?.read
+        let write = mode == .session ? monitor.totalWrite : rates?.write
+        let observed = Int(monitor.chart.observed.rounded())
+        let hint = mode == .session ? "从打开 DiskSee 起的读写总量" :
+            "时段内已采集 \(observed) 秒。总量按实际时间计算，峰值取最高采样速度。"
+        return HStack(spacing: 9) {
+            Menu {
+                ForEach(SummaryMode.allCases, id: \.self) { option in
+                    Button {
+                        monitor.preferences.summary = option
+                    } label: {
+                        if mode == option { Label(option.rawValue, systemImage: "checkmark") }
+                        else { Text(option.rawValue) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(mode.rawValue).font(.system(size: 11, weight: .medium))
+                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold))
+                }
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("切换本次累计、时段总量和时段峰值")
+            total("arrow.down", bytes: read, rate: mode == .peak, color: Palette.read)
+            total("arrow.up", bytes: write, rate: mode == .peak, color: Palette.write)
         }
+        .help(hint)
     }
 
-    private var capacity: some View {
-        let space = monitor.update.capacity
+    private func total(_ icon: String, bytes: Double?, rate: Bool, color: Color) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 10, weight: .bold)).foregroundStyle(color)
+            Text(Quantity(bytes, rate: rate).text).numeric(size: 11).lineLimit(1)
+        }
+    }
+}
+
+private struct CapacityTile: View {
+    let monitor: Monitor
+
+    var body: some View {
+        let space = monitor.capacity
         let fraction = space?.fraction ?? 0
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
@@ -141,10 +174,14 @@ private struct Dashboard: View {
         .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 87).tile()
         .help("启动盘总容量 \(Quantity(space?.total).text)，读写速度统计所有磁盘。")
     }
+}
 
-    private var memory: some View {
-        let sample = monitor.update.sample
-        let health = sample?.pressure ?? .unknown
+private struct MemoryTile: View {
+    let monitor: Monitor
+
+    var body: some View {
+        let sample = monitor.memory
+        let health = sample.pressure
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: "memorychip").foregroundStyle(Palette.muted)
@@ -156,12 +193,12 @@ private struct Dashboard: View {
             HStack {
                 Text("Swap")
                 Spacer()
-                Text(Quantity(sample?.swapUsed).text).numeric(size: 12, weight: .semibold)
+                Text(Quantity(sample.swapUsed).text).numeric(size: 12, weight: .semibold)
             }
             HStack {
                 Text("换出")
                 Spacer()
-                Text(Quantity(sample?.swapOut, rate: true).text).numeric(size: 11.5)
+                Text(Quantity(sample.swapOut, rate: true).text).numeric(size: 11.5)
             }.foregroundStyle(Palette.muted)
         }
         .font(.system(size: 11.5))
@@ -175,22 +212,36 @@ private struct ProcessCard: View {
 
     var body: some View {
         let ranking = monitor.preferences.ranking
-        let rows = monitor.update.processes[ranking] ?? []
+        let rows = monitor.processes[ranking] ?? []
+        let growth = ranking == .growth
+        let age = Int(monitor.growthSpan.rounded())
+        let title = growth ? "内存净增" : "活跃进程"
         return VStack(spacing: 8) {
             HStack(spacing: 3) {
-                Text("活跃进程").font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if growth && age > 0 {
+                    Text(age >= 60 ? "近\(age / 60)分\(age % 60)秒" : "近\(age)秒")
+                        .numeric(size: 10).foregroundStyle(Palette.muted)
+                        .lineLimit(1).minimumScaleFactor(0.86)
+                }
                 IconButton(symbol: "arrow.up.right", title: "打开活动监视器", size: 11) {
                     monitor.openMonitor?()
                 }
                 Spacer()
-                Segments(values: [Ranking.write, .read, .memory],
-                         selection: $monitor.preferences.ranking, width: 43) { $0.rawValue }
+                Segments(values: [Ranking.write, .read, .memory, .growth],
+                         selection: $monitor.preferences.ranking, width: 40) {
+                    $0 == .growth ? "增长" : $0.rawValue
+                }
             }
-            .help("按近几秒平均读写速度或当前内存占用排序。系统可能隐藏部分进程。")
+            .help("写入和读取按近几秒均速排序。增长显示近 5 分钟内存净增至少 1 MB 的进程。")
             if rows.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "leaf")
-                    Text(monitor.series.isEmpty ? "正在采样…" : "暂未检测到活跃进程")
+                    if monitor.chart.latest == nil || (growth && age == 0) {
+                        Text("正在采样…")
+                    } else {
+                        Text(growth ? "暂无内存净增 1 MB 以上的进程" : "暂未检测到活跃进程")
+                    }
                 }
                 .foregroundStyle(Palette.muted)
                 .font(.system(size: 12))

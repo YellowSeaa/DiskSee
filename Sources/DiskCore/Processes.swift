@@ -51,7 +51,7 @@ struct ProcessValues {
     }
 }
 
-private struct ProcessSnapshot {
+struct ProcessSnapshot {
     let time: TimeInterval
     let absoluteTime: UInt64
     var entries: [pid_t: ProcessValues]
@@ -86,7 +86,12 @@ public struct ProcessTracker {
     public mutating func update(at time: TimeInterval) {
         // Keep fine detail for live rankings and sparse checkpoints for alert context.
         if snapshots.count >= 2, let last = lastTime, time - last < 0.5 { return }
-        snapshots.append(.capture(time: time))
+        append(.capture(time: time))
+    }
+
+    mutating func append(_ entry: ProcessSnapshot) {
+        snapshots.append(entry)
+        let time = entry.time
         var lastKept = -Double.infinity
         snapshots.removeAll { snapshot in
             let age = time - snapshot.time
@@ -97,16 +102,37 @@ public struct ProcessTracker {
         }
     }
 
+    public func span(over seconds: Double) -> Double {
+        guard let now = lastTime, let previous = checkpoint(seconds: seconds) else { return 0 }
+        return now - previous.time
+    }
+
+    private func checkpoint(seconds: Double) -> ProcessSnapshot? {
+        guard let now = lastTime else { return nil }
+        let target = now - seconds
+        return snapshots.dropLast().min { abs($0.time - target) < abs($1.time - target) }
+    }
+
     public func top(_ ranking: Ranking, over seconds: Double = 6, count: Int = 3) -> [ProcessHit] {
-        guard let recent = snapshots.last else { return [] }
-        let target = recent.time - seconds
-        let old = snapshots.dropLast().min { abs($0.time - target) < abs($1.time - target) }
+        guard count > 0, let recent = snapshots.last else { return [] }
+        let old = checkpoint(seconds: seconds)
         let elapsed = recent.time - (old?.time ?? recent.time)
         var top = [(pid: pid_t, value: Double)]()
         for (pid, data) in recent.entries {
-            let score = data.value(ranking, since: old?.entries[pid], elapsed: elapsed,
-                                   windowStart: old?.absoluteTime ?? .max)
-            guard score > 0, top.count < count || score > (top.last?.value ?? 0) else { continue }
+            var baseline = old?.entries[pid]
+            var windowStart = old?.absoluteTime ?? .max
+            if ranking == .growth, baseline?.start != data.start {
+                // A recently launched app can still grow within the five-minute
+                // window. Only compare observed footprints with the same identity.
+                guard let first = snapshots.dropLast().first(where: {
+                    $0.time >= recent.time - seconds && $0.entries[pid]?.start == data.start
+                }) else { continue }
+                baseline = first.entries[pid]
+                windowStart = first.absoluteTime
+            }
+            let score = data.value(ranking, since: baseline, elapsed: elapsed, windowStart: windowStart)
+            guard score > 0, ranking != .growth || score >= MB,
+                  top.count < count || score > (top.last?.value ?? 0) else { continue }
             let index = top.firstIndex { score > $0.value } ?? top.endIndex
             top.insert((pid, score), at: index)
             if top.count > count { top.removeLast() }

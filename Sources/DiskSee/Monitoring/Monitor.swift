@@ -17,12 +17,17 @@ enum RangeChoice: Int, CaseIterable {
     }
 }
 
+enum SummaryMode: String, Codable, CaseIterable, Sendable {
+    case session = "本次累计", range = "时段总量", peak = "时段峰值"
+}
+
 struct Preferences: Codable, Sendable {
     var rules = Rules()
     var compact = false
     var notifications = false
     var range: RangeChoice.RawValue = 60
     var ranking: Ranking = .write
+    var summary: SummaryMode? // Optional for preferences saved by 1.0.
 }
 
 struct Incident: Identifiable, Codable, Sendable {
@@ -34,6 +39,19 @@ struct Incident: Identifiable, Codable, Sendable {
     var swapUsed: Double?
     var context: Rates?
     var trace: Trace?
+    var progress: AlertProgress?
+}
+
+struct MemoryReadout: Equatable {
+    var pressure: Pressure = .unknown
+    var swapUsed: Double?
+    var swapOut: Double?
+}
+
+struct MonitorStatus: Equatable {
+    var starting = true
+    var unavailable = false
+    var alert: String?
 }
 
 struct Update: Sendable {
@@ -41,7 +59,8 @@ struct Update: Sendable {
     var capacity: Capacity?
     var detection = Detection()
     var incidents: [Incident] = []
-    var processes: [Ranking: [ProcessHit]] = [:]
+    var processes: [Ranking: [ProcessHit]]?
+    var growthSpan: Double = 0
 }
 
 @Observable @MainActor
@@ -49,21 +68,46 @@ final class Monitor {
     private static let preferencesKey = "preferences.v1"
     private static let incidentsKey = "incidents.v1"
     private static let unreadKey = "unread.v1"
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let sampler = Sampler()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var reset = false
     @ObservationIgnored var statusChanged: (() -> Void)?
     @ObservationIgnored var pinChanged: ((Bool) -> Void)?
     @ObservationIgnored var openMonitor: (() -> Void)?
-    @ObservationIgnored var visible = false
+    @ObservationIgnored var visible = false {
+        didSet { if visible { refreshDashboard() } }
+    }
+    @ObservationIgnored var series = SampleHistory()
+    @ObservationIgnored var chartDate = Date()
+    var chart = ActivityWindow()
+    var markers: [ChartMarker] = []
+    var historyFilter: Metric? {
+        didSet { if historyFilter == nil && page == .history && unread { unread = false } }
+    }
+    private var tracker = AlertTracker()
+
+    func progress(for event: Incident) -> AlertProgress? {
+        if let live = tracker.ongoing[event.finding.metric], live.id == event.id { return live }
+        return event.progress
+    }
+    var processes: [Ranking: [ProcessHit]] = [:]
+    var growthSpan = 0.0
+    private var findings: [Finding] = []
+    private(set) var status = MonitorStatus()
+    private(set) var capacity: Capacity?
+    private(set) var memory = MemoryReadout()
+    private var dashboard: Bool { visible && page == .dashboard }
 
     var selectedIncident: UUID?
     var page: PanelPage = .dashboard {
         didSet {
+            if page != oldValue, dashboard { refreshDashboard() }
             if page == .history {
                 if unread { unread = false }
             } else {
                 selectedIncident = nil
+                historyFilter = nil
             }
             if page == .settings { refreshSettings() }
         }
@@ -71,22 +115,40 @@ final class Monitor {
     var pinned = false { didSet { pinChanged?(pinned) } }
     var preferences: Preferences {
         didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
-            statusChanged?()
+            defaults.set(try? JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
+            if oldValue.range != preferences.range { refreshChart() }
+            if oldValue.rules != preferences.rules { refreshStatus() }
+            if oldValue.compact != preferences.compact || oldValue.rules != preferences.rules {
+                statusChanged?()
+            }
         }
     }
-    var update = Update()
-    var series = [Sample]()
+    // A new sample should not invalidate every tile, toolbar and menu.
+    @ObservationIgnored var update = Update() {
+        didSet {
+            if findings != update.detection.active { findings = update.detection.active }
+            refreshStatus()
+            if capacity != update.capacity { capacity = update.capacity }
+            let sample = update.sample
+            let next = MemoryReadout(pressure: sample?.pressure ?? .unknown,
+                                     swapUsed: sample?.swapUsed, swapOut: sample?.swapOut)
+            if memory != next { memory = next }
+            if let rows = update.processes {
+                if processes != rows { processes = rows }
+                growthSpan = update.growthSpan
+            }
+        }
+    }
     var totalRead = 0.0
     var totalWrite = 0.0
     var incidents: [Incident] {
         didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(incidents), forKey: Self.incidentsKey)
+            defaults.set(try? JSONEncoder().encode(incidents), forKey: Self.incidentsKey)
         }
     }
     var unread: Bool {
         didSet {
-            UserDefaults.standard.set(unread, forKey: Self.unreadKey)
+            defaults.set(unread, forKey: Self.unreadKey)
             statusChanged?()
         }
     }
@@ -95,8 +157,8 @@ final class Monitor {
     var notificationMessage: String?
     var changingLogin = false
 
-    init() {
-        let defaults = UserDefaults.standard
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         let decoder = JSONDecoder()
         preferences = defaults.data(forKey: Self.preferencesKey)
             .flatMap { try? decoder.decode(Preferences.self, from: $0) } ?? Preferences()
@@ -111,7 +173,49 @@ final class Monitor {
     }
 
     var active: [Finding] {
-        update.detection.active.filter { preferences.rules.enabled.contains($0.metric) }
+        findings.filter { preferences.rules.enabled.contains($0.metric) }
+    }
+
+    private func refreshStatus() {
+        let next = MonitorStatus(starting: update.sample == nil,
+                                 unavailable: update.sample != nil && update.sample?.disk == nil,
+                                 alert: active.first?.title)
+        if status != next { status = next }
+    }
+
+    func showIncident(_ id: UUID?) {
+        historyFilter = nil
+        selectedIncident = id
+        page = .history
+    }
+
+    private func refreshDashboard() {
+        guard dashboard else { return }
+        refreshChart()
+        guard loop != nil else { return }
+        // Reuse existing snapshots immediately, even between two background ticks.
+        Task {
+            let result = await sampler.rankings()
+            guard dashboard else { return }
+            processes = result.rows
+            growthSpan = result.span
+        }
+    }
+
+    func refreshChart() {
+        guard dashboard else { return }
+        let elapsed = (series.samples.last?.time ?? 0) - (series.samples.first?.time ?? 0)
+        let step = elapsed < 60 ? 10.0 : elapsed < 300 ? 60.0 : 120.0
+        let seconds = min(Double(range.rawValue), max(step, ceil(elapsed / step) * step))
+        chart = series.window(seconds: seconds)
+        let available = elapsed + (series.samples.first?.duration ?? 0)
+        let start = chartDate.addingTimeInterval(-min(available, seconds))
+        let events = incidents.compactMap { event in
+            event.date >= start ? (event.id, event.date, event.finding) : nil
+        }
+        if !events.isEmpty || !markers.isEmpty {
+            markers = ChartMarker.layout(events: events, endingAt: chartDate, seconds: seconds, available: available)
+        }
     }
 
     func start() {
@@ -121,9 +225,9 @@ final class Monitor {
                 guard let self else { break }
                 let reset = self.reset
                 self.reset = false
-                let result = await self.sampler.tick(rules: self.preferences.rules, visible: self.visible, reset: reset)
+                let result = await self.sampler.tick(rules: self.preferences.rules, dashboard: self.dashboard, reset: reset)
                 self.apply(result)
-                let interval = self.visible ? 1 : 2
+                let interval = self.dashboard ? 1 : 2
                 try? await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(100))
             }
         }
@@ -131,37 +235,62 @@ final class Monitor {
 
     func afterWake() { reset = true }
 
-    private func apply(_ result: Update) {
+    func apply(_ result: Update) {
         update = result
         if let sample = result.sample {
             series.append(sample)
-            if let first = series.first, sample.time - first.time > 3600 {
-                series.removeAll { sample.time - $0.time > 3600 }
-            }
+            chartDate = Date()
             if let disk = sample.disk {
                 totalRead += disk.read * sample.duration
                 totalWrite += disk.write * sample.duration
             }
         } else {
-            series.removeAll(keepingCapacity: true)
+            series.reset()
+        }
+        if !tracker.ongoing.isEmpty {
+            saveProgress(tracker.advance(result.sample, active: active))
         }
         if !result.incidents.isEmpty {
             var events = result.incidents.filter { preferences.rules.enabled.contains($0.finding.metric) }
             for i in events.indices {
-                events[i].trace = Trace(samples: series, seconds: max(60, events[i].finding.seconds))
+                tracker.start(id: events[i].id, metric: events[i].finding.metric)
+                events[i].trace = Trace(samples: series.samples, seconds: max(60, events[i].finding.seconds))
             }
             if !events.isEmpty {
                 incidents = Array((events + incidents).prefix(50))
-                unread = !(visible && page == .history)
+                let hidden = events.contains { historyFilter != nil && historyFilter != $0.finding.metric }
+                if !unread && (!visible || page != .history || hidden) { unread = true }
                 if preferences.notifications { notify(events) }
             }
         }
+        refreshChart()
         statusChanged?()
     }
 
+    // Leave running values in memory. Write only at the start and end of an incident.
+    private func saveProgress(_ finished: [AlertProgress]) {
+        guard !finished.isEmpty else { return }
+        var records = incidents
+        var changed = false
+        for total in finished {
+            if let i = records.firstIndex(where: { $0.id == total.id }) {
+                records[i].progress = total
+                changed = true
+            }
+        }
+        if changed { incidents = records }
+    }
+
+    func finishTracking() {
+        saveProgress(tracker.advance(nil, active: []))
+    }
+
     func clearHistory() {
+        tracker.discard(historyFilter)
         selectedIncident = nil
-        incidents = []
+        if let historyFilter { incidents.removeAll { $0.finding.metric == historyFilter } }
+        else { incidents = [] }
+        historyFilter = nil
         unread = false
     }
 

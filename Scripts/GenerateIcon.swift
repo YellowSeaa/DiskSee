@@ -1,5 +1,27 @@
 import AppKit
 
+// Use deterministic solid bands for the two gradients. Dithered gradients
+// add noise at every pixel, making a tiny icon expensive to store as PNG.
+func paint(_ path: NSBezierPath, colors: [NSColor], angle: CGFloat, in context: CGContext) {
+    context.saveGState()
+    defer { context.restoreGState() }
+    path.addClip()
+    let box = path.bounds
+    let width = abs(box.width * cos(angle)) + abs(box.height * sin(angle))
+    let height = hypot(box.width, box.height)
+    context.translateBy(x: box.midX, y: box.midY)
+    context.rotate(by: angle)
+    context.setShouldAntialias(false)
+    let steps = Int(ceil(width))
+    for i in 0..<steps {
+        let offset = CGFloat(i) / CGFloat(steps) * CGFloat(colors.count - 1)
+        let index = Int(offset)
+        let color = colors[index].blended(withFraction: offset - CGFloat(index), of: colors[index+1])!
+        context.setFillColor(color.cgColor)
+        context.fill(CGRect(x: CGFloat(i) - width / 2, y: -height / 2, width: 1, height: height))
+    }
+}
+
 // Draw at each native icon size so the tiny menu-panel mark stays legible.
 func makeIcon(_ pixels: Int) -> Data {
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
@@ -18,10 +40,9 @@ func makeIcon(_ pixels: Int) -> Data {
     NSColor.systemBlue.setFill()
     square.fill()
     context.restoreGState()
-    NSGradient(colors: [NSColor(srgbRed: 0.08, green: 0.84, blue: 0.82, alpha: 1),
+    paint(square, colors: [NSColor(srgbRed: 0.08, green: 0.84, blue: 0.82, alpha: 1),
                         NSColor(srgbRed: 0.01, green: 0.55, blue: 0.91, alpha: 1),
-                        NSColor(srgbRed: 0.10, green: 0.28, blue: 0.79, alpha: 1)])!
-        .draw(in: square, angle: -65)
+                        NSColor(srgbRed: 0.10, green: 0.28, blue: 0.79, alpha: 1)], angle: -65 * .pi / 180, in: context)
     context.saveGState()
     square.addClip()
     NSColor.white.withAlphaComponent(0.19).setStroke()
@@ -34,9 +55,11 @@ func makeIcon(_ pixels: Int) -> Data {
     context.saveGState()
     context.setShadow(offset: .init(width: 0, height: -12), blur: 23,
                       color: NSColor(srgbRed: 0.01, green: 0.17, blue: 0.45, alpha: 0.36).cgColor)
-    NSGradient(starting: NSColor(srgbRed: 0.82, green: 0.94, blue: 1, alpha: 1),
-               ending: .white)!.draw(in: casePath, angle: 90)
+    NSColor.white.setFill()
+    casePath.fill()
     context.restoreGState()
+    paint(casePath, colors: [NSColor(srgbRed: 0.82, green: 0.94, blue: 1, alpha: 1), .white],
+          angle: .pi / 2, in: context)
     let wave = NSBezierPath()
     wave.move(to: CGPoint(x: 287, y: 507))
     for (x,y) in [(378,507),(451,646),(549,393),(620,535),(729,535)] {

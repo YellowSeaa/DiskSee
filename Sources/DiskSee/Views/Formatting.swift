@@ -49,19 +49,22 @@ extension Finding {
         }
     }
 
-    var detail: String {
+    var detail: String { description(archived: false) }
+
+    func description(archived: Bool) -> String {
+        let when = archived ? "触发前" : "近"
         let speed = Quantity(value, rate: true).text
         switch reason {
         case .growth:
-            return "近 5 分钟内，Swap 占用增加了 \(Quantity(value).text)"
+            return "\(when) 5 分钟内，Swap 占用增加了 \(Quantity(value).text)"
         case .amount:
-            return "近 5 分钟内累计\(metric.rawValue) \(Quantity(value).text)"
+            return "\(when) 5 分钟内累计\(metric.rawValue) \(Quantity(value).text)"
         case .aboveBaseline:
-            return "近 20 秒平均 \(speed)，此前为 \(Quantity(baseline, rate: true).text)"
+            return "\(when) 20 秒平均 \(speed)，此前为 \(Quantity(baseline, rate: true).text)"
         case .sustained:
-            if metric == .operations { return "近 20 秒平均每秒 \(Int(value)) 次读写" }
+            if metric == .operations { return "\(when) 20 秒平均每秒 \(Int(value)) 次读写" }
             let verb = metric == .swap ? "换出约" : metric.rawValue
-            return "近 20 秒平均\(verb) \(speed)"
+            return "\(when) 20 秒平均\(verb) \(speed)"
         }
     }
 }

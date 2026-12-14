@@ -3,30 +3,21 @@ import SwiftUI
 
 struct ThroughputCard: View {
     @Bindable var monitor: Monitor
-    @State private var hover: Double?
+    @State private var selected: Sample?
 
-    private var seconds: Double {
-        let collected = (monitor.series.last?.time ?? 0) - (monitor.series.first?.time ?? 0)
-        // Expand the axis as data arrives. Never draw synthetic activity before launch.
-        let step = collected < 60 ? 10.0 : collected < 300 ? 60.0 : 120.0
-        return min(Double(monitor.range.rawValue), max(step, ceil(collected / step) * step))
-    }
-    private var recent: ArraySlice<Sample> {
-        let start = (monitor.series.last?.time ?? 0) - seconds
-        let startIndex = monitor.series.lastIndex { $0.time < start } ?? 0
-        return monitor.series[startIndex...]
-    }
-
-    private var selection: Sample? {
-        guard let hover, let now = recent.last?.time else { return nil }
-        let point = now - seconds * (1 - hover)
-        guard let earliest = recent.first?.time, point >= earliest - 0.5 else { return nil }
-        return recent.min { abs($0.time - point) < abs($1.time - point) }
+    private func inspect(_ fraction: Double?) {
+        guard let fraction else { selected = nil; return }
+        let window = monitor.chart
+        let time = window.end - (1 - fraction) * window.seconds
+        guard let sample = monitor.series.nearest(to: time), sample.time > window.end - window.seconds else {
+            selected = nil
+            return
+        }
+        if sample.time != selected?.time { selected = sample }
     }
 
     var body: some View {
-        let selected = selection
-        let current = selected ?? monitor.update.sample
+        let current = selected ?? monitor.chart.latest
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 speed("读取", symbol: "arrow.down", tint: Palette.read, bytes: current?.disk?.read)
@@ -36,7 +27,9 @@ struct ThroughputCard: View {
             }
             .frame(height: 57)
             .padding(.bottom, 10)
-            TrafficChart(points: recent, seconds: seconds, selected: selected, hover: $hover)
+            TrafficChart(window: monitor.chart, selected: selected,
+                         time: selected.map { monitor.chartDate.addingTimeInterval($0.time - monitor.chart.end) },
+                         markers: monitor.markers, inspect: inspect, openIncident: { monitor.showIncident($0) })
                 .frame(height: 100)
             Spacer(minLength: 10)
             HStack {
@@ -55,7 +48,10 @@ struct ThroughputCard: View {
         .padding(.vertical, 15)
         .frame(height: 225)
         .tile()
-        .onChange(of: monitor.range) { hover = nil }
+        .onChange(of: monitor.range) { selected = nil }
+        .onChange(of: monitor.chart.end) { _, now in
+            if let old = selected?.time, old > now || now - old >= monitor.chart.seconds { selected = nil }
+        }
     }
 
     private func speed(_ label: String, symbol: String, tint: Color, bytes: Double?) -> some View {
@@ -80,24 +76,28 @@ struct ThroughputCard: View {
     }
 }
 
+/// Only overlay layers change when the pointer moves. The curves have a separate
+/// identity and are redrawn once per sample, not on every pointer event.
 struct TrafficChart: View {
-    let points: ArraySlice<Sample>
-    let seconds: Double
-    let selected: Sample?
-    @Binding var hover: Double?
+    let window: ActivityWindow
+    var selected: Sample?
+    var time: Date?
     var archived = false
+    var markers: [ChartMarker] = []
+    var inspect: ((Double?) -> Void)?
+    var openIncident: ((UUID) -> Void)?
 
     private var ceiling: Double {
-        let peak = points.reduce(0.0) { max($0, $1.disk?.read ?? 0, $1.disk?.write ?? 0) }
-        let magnitude = pow(10.0, floor(log10(max(1_000, peak))))
-        let scale = [1.0, 2, 5, 10].first { $0 * magnitude >= peak } ?? 10
+        let peak = max(1_000, window.peaks?.read ?? 0, window.peaks?.write ?? 0)
+        let magnitude = pow(10.0, floor(log10(peak)))
+        let scale = [1.0, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].first { $0 * magnitude >= peak } ?? 10
         return magnitude * scale
     }
 
     private func axisLabel(_ bytes: Double) -> String {
-        if bytes >= GB { return "\(Int(bytes / GB)) GB/s" }
-        if bytes >= MB { return "\(Int(bytes / MB)) MB/s" }
-        return "\(Int(bytes / 1000)) KB/s"
+        let unit = bytes >= GB ? "GB" : bytes >= MB ? "MB" : "KB"
+        let value = bytes / (bytes >= GB ? GB : bytes >= MB ? MB : 1000)
+        return String(format: value == value.rounded() ? "%.0f" : "%.1f", value) + " " + unit + "/s"
     }
 
     private func ago(_ seconds: Double) -> String {
@@ -114,111 +114,167 @@ struct TrafficChart: View {
 
     var body: some View {
         let maxValue = ceiling
-        let now = points.last?.time ?? 0
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             ZStack(alignment: .topTrailing) {
-                Canvas { context, size in
-                    let height = size.height - 19
-                    let width = size.width - 8
-                    let base = size.height - 4
-                    let x: (Double) -> CGFloat = { width + 4 - (now - $0) * width / seconds }
-                    let y: (Double) -> CGFloat = { base - height * $0 / maxValue }
-                    for fraction in [0.0, 0.5, 1] {
-                        let lineY = base - height * fraction
-                        var path = Path()
-                        path.move(to: CGPoint(x: 0, y: lineY))
-                        path.addLine(to: CGPoint(x: size.width, y: lineY))
-                        context.stroke(path, with: .color(Color.primary.opacity(0.115)),
-                                       style: .init(lineWidth: 0.7, dash: fraction == 0 ? [] : [3, 3]))
-                    }
-                    for read in [true, false] {
-                        let color = read ? Palette.readLine : Palette.writeLine
-                        var line = Path()
-                        var start: CGPoint?
-                        var previous: CGPoint?
-                        var previousTime = 0.0
-                        func drawSegment() {
-                            guard let start, let previous else { return }
-                            var fill = line
-                            fill.addLine(to: .init(x: previous.x, y: base))
-                            fill.addLine(to: .init(x: start.x, y: base))
-                            fill.closeSubpath()
-                            context.fill(fill, with: .linearGradient(
-                                .init(colors: [color.opacity(0.24), color.opacity(0.015)]),
-                                startPoint: .zero, endPoint: .init(x: 0, y: base)))
-                            context.stroke(line, with: .color(color),
-                                           style: .init(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
-                        }
-                        for sample in points {
-                            guard let rates = sample.disk else { continue }
-                            let point = CGPoint(x: x(sample.time), y: y(read ? rates.read : rates.write))
-                            if let last = previous, sample.time - previousTime <= sample.duration + 0.5 {
-                                let mid = (last.x + point.x) / 2
-                                line.addCurve(to: point, control1: .init(x: mid, y: last.y),
-                                              control2: .init(x: mid, y: point.y))
-                            } else {
-                                drawSegment()
-                                start = point
-                                line = Path()
-                                line.move(to: point)
-                            }
-                            previousTime = sample.time
-                            previous = point
-                        }
-                        drawSegment()
-                        if let sample = selected ?? points.last, let rates = sample.disk {
-                            let px = x(sample.time), py = y(read ? rates.read : rates.write)
-                            if selected != nil && read {
-                                var tick = Path()
-                                tick.move(to: CGPoint(x: px, y: 0))
-                                tick.addLine(to: CGPoint(x: px, y: base))
-                                context.stroke(tick, with: .color(Palette.muted.opacity(0.55)), lineWidth: 1)
-                            }
-                            let marker = Path(ellipseIn: .init(x: px - 3, y: py - 3, width: 6, height: 6))
-                            context.fill(marker, with: .color(color))
-                            context.stroke(marker, with: .color(Palette.card), lineWidth: 1)
-                        }
-                    }
-                }
-                .clipped()
-                if points.count < 2 {
-                    Text("正在收集读写数据…").font(.system(size: 11.5))
-                        .padding(.horizontal, 8).padding(.vertical, 2)
+                TrafficLines(window: window, ceiling: maxValue).equatable()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(archived ? "触发前" : "最近")\(ago(window.seconds).dropLast())的读写趋势")
+                Text(axisLabel(maxValue)).numeric(size: 10)
+                    .padding(.trailing, 1).accessibilityHidden(true)
+                if window.read.count < 2 {
+                    Text(window.latest?.disk == nil && window.latest != nil ? "暂无磁盘读写数据" : "正在收集读写数据…")
+                        .font(.system(size: 11.5)).padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Palette.card)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                Text(axisLabel(maxValue)).numeric(size: 10)
-                    .padding(.trailing, 1)
-            }
-            HStack {
-                Text(ago(seconds))
-                Spacer()
-                if let selected {
-                    let calculated = Date(timeIntervalSinceNow: selected.time - now)
-                    Text(calculated.formatted(.dateTime.hour().minute().second()))
-                        .foregroundStyle(Palette.accent)
-                } else {
-                    Text(ago(seconds / 2))
-                }
-                Spacer()
-                Text(archived ? "触发时" : "现在")
-            }.numeric(size: 10)
-        }
-        .foregroundStyle(Palette.muted)
-        .contentShape(Rectangle())
-        .overlay {
-            GeometryReader { proxy in
-                Color.clear.contentShape(Rectangle()).onContinuousHover { phase in
-                    guard !archived else { return }
-                    switch phase {
-                    case .active(let location):
-                        hover = min(1, max(0, (location.x - 4) / max(1, proxy.size.width - 8)))
-                    case .ended: hover = nil
+                GeometryReader { proxy in
+                    let width = max(1, proxy.size.width - 10)
+                    let base = proxy.size.height - 5
+                    if let point = selected ?? window.latest, let disk = point.disk {
+                        let x = 5 + width * (1 - (window.end - point.time) / window.seconds)
+                        if selected != nil {
+                            Rectangle().fill(Palette.muted.opacity(0.46))
+                                .frame(width: 1, height: base - 8)
+                                .position(x: x, y: (base + 8) / 2)
+                        }
+                        dot(Palette.readLine, x: x, y: base - (base - 15) * disk.read / maxValue)
+                        dot(Palette.writeLine, x: x, y: base - (base - 15) * disk.write / maxValue)
+                    }
+                    if let inspect {
+                        Color.clear.contentShape(Rectangle())
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let position):
+                                    inspect(min(1, max(0, (position.x - 5) / width)))
+                                case .ended: inspect(nil)
+                                }
+                            }
+                    }
+                    ForEach(markers) { mark in
+                        marker(mark, x: 5 + width * mark.fraction, base: base)
                     }
                 }
             }
+            ZStack {
+                HStack {
+                    Text(ago(window.seconds))
+                    Spacer()
+                    Text(archived ? "触发时" : "现在")
+                }
+                if let time {
+                    Text(time.formatted(.dateTime.hour().minute().second()))
+                        .foregroundStyle(Palette.accent)
+                        .padding(.horizontal, 6)
+                        .background(Palette.accent.opacity(0.09), in: Capsule())
+                } else {
+                    Text(ago(window.seconds / 2))
+                }
+            }.numeric(size: 10.5)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("最近\(ago(seconds).dropLast())的读取和写入趋势")
+        .foregroundStyle(Palette.muted)
+    }
+
+    private func dot(_ color: Color, x: CGFloat, y: CGFloat) -> some View {
+        Circle().fill(color)
+            .frame(width: selected == nil ? 6 : 8, height: selected == nil ? 6 : 8)
+            .overlay(Circle().stroke(Palette.card, lineWidth: 1.2))
+            .position(x: x, y: y)
+    }
+
+    private func marker(_ mark: ChartMarker, x: CGFloat, base: CGFloat) -> some View {
+        let tint = mark.metric == .read ? Palette.read : Palette.write
+        return ZStack {
+            Path { line in
+                line.move(to: CGPoint(x: x, y: 24))
+                line.addLine(to: CGPoint(x: x, y: base))
+            }
+            .stroke(tint.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            .allowsHitTesting(false)
+            Button {
+                openIncident?(mark.id)
+            } label: {
+                Image(systemName: "diamond.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(tint)
+                    .background(Circle().fill(Palette.card).frame(width: 12, height: 12))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(mark.label)
+            .accessibilityLabel(mark.label)
+            .position(x: x, y: 18)
+        }
+    }
+}
+
+private struct TrafficLines: View, Equatable {
+    let window: ActivityWindow
+    let ceiling: Double
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.window === rhs.window && lhs.ceiling == rhs.ceiling
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let base = size.height - 5
+            let height = base - 15
+            let width = size.width - 10
+            for fraction in [0.0, 0.5, 1] {
+                let lineY = base - height * fraction
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: lineY))
+                path.addLine(to: CGPoint(x: size.width, y: lineY))
+                context.stroke(path, with: .color(Color.primary.opacity(0.115)),
+                               style: .init(lineWidth: 0.7, dash: fraction == 0 ? [] : [3, 3]))
+            }
+            func plot(_ values: [ActivityWindow.Point], color: Color) {
+                var line = Path()
+                var start: CGPoint?
+                var previous: CGPoint?
+                func drawSegment() {
+                    guard let start, let previous else { return }
+                    var fill = line
+                    fill.addLine(to: .init(x: previous.x, y: base))
+                    fill.addLine(to: .init(x: start.x, y: base))
+                    fill.closeSubpath()
+                    context.fill(fill, with: .linearGradient(
+                        .init(colors: [color.opacity(0.26), color.opacity(0.015)]),
+                        startPoint: .init(x: 0, y: 15), endPoint: .init(x: 0, y: base)))
+                    context.stroke(line, with: .color(color),
+                                   style: .init(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                }
+                for item in values {
+                    let point = CGPoint(x: 5 + width * (1 - (window.end - item.time) / window.seconds),
+                                        y: base - height * item.value / ceiling)
+                    if let last = previous, !item.startsSegment {
+                        if point.x - last.x < 2 {
+                            line.addLine(to: point)
+                        } else {
+                            let mid = (last.x + point.x) / 2
+                            line.addCurve(to: point, control1: .init(x: mid, y: last.y),
+                                          control2: .init(x: mid, y: point.y))
+                        }
+                    } else {
+                        drawSegment()
+                        start = point
+                        line = Path()
+                        line.move(to: point)
+                    }
+                    previous = point
+                }
+                drawSegment()
+            }
+            plot(window.read, color: Palette.readLine)
+            plot(window.write, color: Palette.writeLine)
+        }
+        .clipped()
+    }
+}
+
+private extension ChartMarker {
+    var label: String {
+        count > 1 ? "附近有 \(count) 条提醒，查看最近的「\(finding.title)」" : "查看「\(finding.title)」记录"
     }
 }

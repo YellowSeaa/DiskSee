@@ -9,6 +9,7 @@ enum Palette {
     static let success = adaptive(0x087C58, 0x5BD6A6)
     static let accent = adaptive(0x0478B2, 0x65CBFF)
     static let surface = adaptive(0xF0F3F7, 0x1E2126)
+    static let selected = adaptive(0xFFFFFF, 0x50565F)
     static let card = adaptive(0xFFFFFF, 0x2A2E35)
     static let muted = adaptive(0x616D7A, 0xADB6C1)
     static let stroke = Color.primary.opacity(0.075)
@@ -25,10 +26,12 @@ enum Palette {
 
 extension View {
     func tile(_ radius: CGFloat = 16) -> some View {
-        background(Palette.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Palette.stroke, lineWidth: 0.7))
-            .shadow(color: .black.opacity(0.028), radius: 3, y: 1.5)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background {
+            shape.fill(Palette.card)
+                .shadow(color: .black.opacity(0.035), radius: 3, y: 1.5)
+        }
+        .overlay(shape.strokeBorder(Palette.stroke, lineWidth: 0.7).allowsHitTesting(false))
     }
 
     func numeric(size: CGFloat = 12, weight: Font.Weight = .medium) -> some View {
@@ -91,7 +94,7 @@ struct Segments<Value: Hashable>: View {
                         .background {
                             if isOn {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Palette.card)
+                                    .fill(Palette.selected)
                                     .shadow(color: .black.opacity(0.10), radius: 1.5, y: 0.6)
                             }
                         }

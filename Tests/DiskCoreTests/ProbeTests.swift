@@ -58,3 +58,20 @@ import Darwin
     #expect(!high.isRelevant(to: nil))
     #expect(high.isRelevant(to: rates))
 }
+
+@Test func growthOfRecentlyLaunchedProcessUsesItsFirstFootprint() {
+    var tracker = ProcessTracker()
+    let pid: pid_t = 2_000_001
+    func add(time: UInt64, start: UInt64, memoryMB: Double) {
+        let value = ProcessValues(start: start, read: 0, write: 0, memory: UInt64(memoryMB * MB))
+        tracker.append(ProcessSnapshot(time: Double(time), absoluteTime: time, entries: [pid: value]))
+    }
+    add(time: 100, start: 50, memoryMB: 2)
+    add(time: 150, start: 142, memoryMB: 300)
+    #expect(tracker.top(.growth, over: 300).isEmpty)
+    add(time: 178, start: 142, memoryMB: 322)
+    #expect(tracker.top(.growth, over: 300).first?.value == 22 * MB)
+    #expect(tracker.top(.growth, over: 300, count: 0).isEmpty)
+    add(time: 200, start: 142, memoryMB: 274)
+    #expect(tracker.top(.growth, over: 300).isEmpty)
+}

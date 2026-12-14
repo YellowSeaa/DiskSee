@@ -11,7 +11,7 @@ public struct Trace: Codable, Sendable {
     public let seconds: Double
     private let bins: [Bin?]
 
-    public init?(samples: [Sample], seconds: Double) {
+    public init?(samples: some BidirectionalCollection<Sample>, seconds: Double) {
         guard let last = samples.last, seconds > 0 else { return nil }
         let width = seconds / 60
         var read = Array(repeating: 0.0, count: 60)

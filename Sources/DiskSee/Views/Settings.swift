@@ -44,7 +44,7 @@ struct SettingsView: View {
                 }
                 .padding(15).tile()
                 HStack {
-                    Text("DiskSee 1.0").numeric(size: 11)
+                    Text("DiskSee " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")).numeric(size: 11)
                     Spacer()
                     Button("退出 DiskSee") { NSApp.terminate(nil) }.buttonStyle(.plain)
                 }

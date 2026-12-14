@@ -1,4 +1,4 @@
-.PHONY: build universal run test preview screenshots
+.PHONY: build universal run test preview screenshots profile
 
 build:
 	./Scripts/build.sh
@@ -22,3 +22,8 @@ screenshots: preview
 	cp .build/previews/dashboard.png Docs/Images/Overview.png
 	cp .build/previews/dashboard-dark.png Docs/Images/Overview-Dark.png
 	cp .build/previews/history-expanded.png Docs/Images/History.png
+	cp .build/previews/growth.png Docs/Images/Growth.png
+
+DURATION ?= 30
+profile:
+	swift Scripts/Measure.swift "$(DURATION)"

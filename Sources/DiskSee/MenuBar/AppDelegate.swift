@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     let monitor = Monitor()
     private let popover = NSPopover()
     private var item: NSStatusItem!
+    private let readout = StatusReadout()
     private var previousLabel: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -40,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         refreshStatus()
         monitor.start()
         if CommandLine.arguments.contains("--show") { show(.dashboard) }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        monitor.finishTracking()
     }
 
     @objc private func woke() { monitor.afterWake() }
@@ -86,10 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         guard !popover.isShown else { return }
         let available = button.window?.screen?.visibleFrame.height ?? 720
         let height = max(380, min(594, available - 32))
+        monitor.visible = true
         let root = Panel(monitor: monitor, height: height)
         popover.contentViewController = NSHostingController(rootView: root)
         popover.contentSize = NSSize(width: 380, height: height)
-        monitor.visible = true
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
@@ -106,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         let compact = monitor.preferences.compact
         let label = (compact ? "compact" : "\(read) \(write)") + (badge ? "!" : "")
         if previousLabel != label {
-            button.image = StatusImage.draw(read: read, write: write, compact: compact, badge: badge)
+            readout.update(item: item, read: read, write: write, compact: compact, badge: badge)
             previousLabel = label
         }
         let info = "读取 \(Quantity(rates?.read, rate: true).text)   写入 \(Quantity(rates?.write, rate: true).text)"
@@ -124,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         didReceive response: UNNotificationResponse) async {
         let identifier = UUID(uuidString: response.notification.request.identifier)
         await MainActor.run {
-            self.monitor.selectedIncident = identifier
+            self.monitor.showIncident(identifier)
             self.show(.history)
         }
     }

@@ -17,6 +17,7 @@ Use a Mac with macOS 14 or newer and a Swift 6 toolchain. The Swift package has 
 | [Sources/DiskSee/Monitoring](Sources/DiskSee/Monitoring) | Sampling loop, app state, preferences and incident history |
 | [Sources/DiskSee/Views](Sources/DiskSee/Views) | SwiftUI panels, charts, formatting and shared styles |
 | [Tests/DiskCoreTests](Tests/DiskCoreTests) | Synthetic activity patterns and a live sampling test |
+| [Tests/DiskSeeTests](Tests/DiskSeeTests) | Preferences migration, incident persistence and filtered history |
 | [Scripts](Scripts) and [Resources](Resources) | Packaging, icon generation, test runner and bundle properties |
 
 1. Make a branch for one change. Include a regression test when changing how activity is measured or classified. Synthetic samples let you reproduce large bursts without writing large files.
@@ -27,3 +28,8 @@ Use a Mac with macOS 14 or newer and a Swift 6 toolchain. The Swift package has 
 GitHub Actions runs the tests on Intel Macs with macOS 15 and 26. It also runs `make universal` to build both architectures, verify the bundle signature and check that the executable contains the arm64 and x86_64 slices. Run `make test` on an Apple silicon Mac to exercise the probes there natively.
 
 The bundled preview uses [sample data](Sources/DiskSee/Preview.swift) and a separate bundle identifier. Keep build products, signing material and live monitoring records out of commits.
+
+
+## Checking resource use
+
+Start one release build with `make run`. Wait for startup to finish, then run `make profile DURATION=60`. Compare runs on the same Mac with a similar workload, appearance and chart range. Test once with the panel closed and once with the panel pinned open. The command reports CPU time as a percentage of one core, the mean sampled physical footprint in MiB and the writes macOS attributes to the app. The measurement script stays outside the app bundle.
