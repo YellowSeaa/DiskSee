@@ -73,6 +73,7 @@ DiskSee reads system counters locally. It requires no administrator privileges, 
 | --- | --- |
 | `make test` | Run detector, sampling, process and chart tests |
 | `make build` | Build and verify an ad hoc signed app for the current Mac architecture |
+| `make universal` | Build `dist/universal/DiskSee.app` for both Apple silicon and Intel Macs |
 | `make run` | Build and launch DiskSee |
 | `make preview` | Render sample screens in `.build/previews/` |
 

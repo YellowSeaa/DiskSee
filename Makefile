@@ -1,7 +1,10 @@
-.PHONY: build run test preview screenshots
+.PHONY: build universal run test preview screenshots
 
 build:
 	./Scripts/build.sh
+
+universal:
+	./Scripts/build.sh universal
 
 run: build
 	open dist/DiskSee.app

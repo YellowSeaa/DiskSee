@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15-intel]
+        runner: [macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -33,8 +33,8 @@ jobs:
           swift --version
       - name: Run tests
         run: make test
-      - name: Build and verify the app bundle
+      - name: Build and verify the universal app bundle
         run: |
-          make build
-          test -x dist/DiskSee.app/Contents/MacOS/DiskSee
-          test -s dist/DiskSee.app/Contents/Resources/AppIcon.icns
+          make universal
+          test -x dist/universal/DiskSee.app/Contents/MacOS/DiskSee
+          test -s dist/universal/DiskSee.app/Contents/Resources/AppIcon.icns

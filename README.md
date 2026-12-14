@@ -70,6 +70,7 @@ DiskSee 在本机读取系统计数器，无需管理员权限。它不读取用
 | --- | --- |
 | `make test` | 运行检测规则、系统采样、进程和历史曲线测试 |
 | `make build` | 构建当前 Mac 架构的应用并验证本机临时签名 |
+| `make universal` | 生成同时支持 Apple Silicon 和 Intel 的 `dist/universal/DiskSee.app` |
 | `make run` | 构建并打开应用 |
 | `make preview` | 用演示数据在 `.build/previews/` 渲染界面 |
 
