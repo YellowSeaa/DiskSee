@@ -124,6 +124,10 @@ The local build is at `dist/DiskSee.app`.
 
 [Report an issue](https://github.com/YellowSeaa/DiskSee/issues) or read the [contributing guide](CONTRIBUTING.md).
 
+## Friends
+
+[https://linux.do](https://linux.do)
+
 ## License
 
 [MIT](LICENSE) © 2026 YellowSeaa

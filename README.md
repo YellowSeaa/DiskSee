@@ -119,6 +119,10 @@ make run
 
 欢迎[报告问题](https://github.com/YellowSeaa/DiskSee/issues)或提交 Pull Request。代码目录和截图更新方法见[贡献指南](CONTRIBUTING.md)。
 
+## 友链
+
+[https://linux.do](https://linux.do)
+
 ## 许可证
 
 [MIT](LICENSE) © 2026 YellowSeaa
