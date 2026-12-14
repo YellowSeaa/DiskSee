@@ -165,6 +165,13 @@ final class Monitor {
         unread = false
     }
 
+    // Older SDKs don't mark UNNotificationSettings as Sendable. Only the
+    // authorization decision needs to cross back to the main actor.
+    private nonisolated static func notificationsDenied() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .denied
+    }
+
     func refreshSettings() {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let status = SMAppService.mainApp.status
@@ -172,8 +179,7 @@ final class Monitor {
         loginMessage = status == .requiresApproval ? "请在系统设置的「登录项与扩展」里允许 DiskSee。" : nil
         if preferences.notifications {
             Task {
-                let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-                if status == .denied {
+                if await Self.notificationsDenied(), preferences.notifications {
                     preferences.notifications = false
                     notificationMessage = "请在系统设置的「通知」里允许 DiskSee。"
                 }
