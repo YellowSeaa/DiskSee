@@ -4,18 +4,7 @@ import Observation
 import ServiceManagement
 import UserNotifications
 
-enum PanelPage { case dashboard, history, settings, menuStyle }
-enum RangeChoice: Int, CaseIterable {
-    case minute = 60, fiveMinutes = 300, hour = 3600
-
-    var label: String {
-        switch self {
-        case .minute: "1 分钟"
-        case .fiveMinutes: "5 分钟"
-        case .hour: "1 小时"
-        }
-    }
-}
+enum PanelPage { case dashboard, history, settings, menuStyle, timeRanges, processTotals }
 
 enum SummaryMode: String, Codable, CaseIterable, Sendable {
     case session = "本次累计", range = "时段总量", peak = "时段峰值"
@@ -35,6 +24,8 @@ struct Preferences: Codable, Sendable {
     }
     var notifications = false
     var range: RangeChoice.RawValue = 60
+    var chartRanges: [Int]?
+    var saveHistory: Bool?
     var ranking: Ranking = .write
     var summary: SummaryMode? // Optional for preferences saved by 1.0.
 }
@@ -70,6 +61,8 @@ struct Update: Sendable {
     var incidents: [Incident] = []
     var processes: [Ranking: [ProcessHit]]?
     var growthSpan: Double = 0
+    var wallTime: Double?
+    var processInterval: ProcessInterval?
 }
 
 @Observable @MainActor
@@ -85,9 +78,22 @@ final class Monitor {
     @ObservationIgnored var pinChanged: ((Bool) -> Void)?
     @ObservationIgnored var openMonitor: (() -> Void)?
     @ObservationIgnored var visible = false {
-        didSet { if visible { refreshDashboard() } }
+        didSet {
+            if visible { refreshDashboard() }
+            updateReport()
+        }
     }
-    @ObservationIgnored var series = SampleHistory()
+    @ObservationIgnored var series = SampleHistory(retention: ProcessHistory.retention)
+    @ObservationIgnored var processHistory = ProcessHistory()
+    @ObservationIgnored var activityStart: Double?
+    @ObservationIgnored let archive: UsageArchive?
+    @ObservationIgnored var saved = ArchiveCursor()
+    @ObservationIgnored var reportTask: Task<Void, Never>?
+    var storageMessage: String?
+    var report: ProcessReport?
+    var processPeriod = ProcessPeriod.recent(.day) {
+        didSet { if oldValue != processPeriod { report = nil; updateReport() } }
+    }
     @ObservationIgnored var chartDate = Date()
     var chart = ActivityWindow()
     var markers: [ChartMarker] = []
@@ -112,7 +118,10 @@ final class Monitor {
     var selectedIncident: UUID?
     var page: PanelPage = .dashboard {
         didSet {
-            if page != oldValue, dashboard { refreshDashboard() }
+            if page != oldValue {
+                if dashboard { refreshDashboard() }
+                updateReport()
+            }
             if page == .history {
                 if unread { unread = false }
             } else {
@@ -126,7 +135,13 @@ final class Monitor {
     var preferences: Preferences {
         didSet {
             defaults.set(try? JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
-            if oldValue.range != preferences.range { refreshChart() }
+            if oldValue.range != preferences.range || oldValue.chartRanges != preferences.chartRanges {
+                refreshChart()
+                if case .recent(let range) = processPeriod, !reportRanges.contains(range) {
+                    processPeriod = .recent(.day)
+                }
+            }
+            if oldValue.saveHistory != preferences.saveHistory { changeStorage() }
             if oldValue.rules != preferences.rules { refreshStatus() }
             if oldValue.menu != preferences.menu || oldValue.rules != preferences.rules {
                 refreshMenu()
@@ -167,8 +182,9 @@ final class Monitor {
     var notificationMessage: String?
     var changingLogin = false
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, archive: UsageArchive? = nil) {
         self.defaults = defaults
+        self.archive = archive
         let decoder = JSONDecoder()
         preferences = defaults.data(forKey: Self.preferencesKey)
             .flatMap { try? decoder.decode(Preferences.self, from: $0) } ?? Preferences()
@@ -187,7 +203,10 @@ final class Monitor {
     }
 
     var range: RangeChoice {
-        get { RangeChoice(rawValue: preferences.range) ?? .minute }
+        get {
+            let options = preferences.shortcuts
+            return options.first { $0.rawValue == preferences.range } ?? options[0]
+        }
         set { preferences.range = newValue.rawValue }
     }
 
@@ -223,8 +242,13 @@ final class Monitor {
 
     func refreshChart() {
         guard dashboard else { return }
+        guard loop == nil || update.sample != nil else {
+            chart = ActivityWindow()
+            markers = []
+            return
+        }
         let elapsed = (series.samples.last?.time ?? 0) - (series.samples.first?.time ?? 0)
-        let step = elapsed < 60 ? 10.0 : elapsed < 300 ? 60.0 : 120.0
+        let step = elapsed < 60 ? 10.0 : elapsed < 300 ? 60.0 : elapsed < 3600 ? 120.0 : 600.0
         let seconds = min(Double(range.rawValue), max(step, ceil(elapsed / step) * step))
         chart = series.window(seconds: seconds)
         let available = elapsed + (series.samples.first?.duration ?? 0)
@@ -240,6 +264,7 @@ final class Monitor {
     func start() {
         guard loop == nil else { return }
         loop = Task { [weak self] in
+            await self?.restoreActivity()
             while !Task.isCancelled {
                 guard let self else { break }
                 let reset = self.reset
@@ -256,16 +281,36 @@ final class Monitor {
 
     func apply(_ result: Update) {
         update = result
+        let time = result.wallTime ?? result.sample?.time ?? Date().timeIntervalSince1970
         if let sample = result.sample {
-            series.append(sample)
-            chartDate = Date()
+            if let start = activityStart, time - sample.duration < start {
+                if time > start {
+                    series.append(Sample(time: time, duration: time - start, disk: sample.disk))
+                }
+            } else {
+                series.append(sample)
+            }
+            chartDate = result.wallTime.map(Date.init(timeIntervalSince1970:)) ?? Date()
             if let disk = sample.disk {
                 totalRead += disk.read * sample.duration
                 totalWrite += disk.write * sample.duration
             }
         } else {
-            series.reset()
+            series.prune(at: time)
+            processHistory.prune(at: time)
+            activityStart = nil
+            processes = [:]
+            growthSpan = 0
         }
+        if let interval = result.processInterval {
+            if time - interval.duration >= (activityStart ?? -.infinity) - 0.001 {
+                processHistory.append(interval, endingAt: time)
+            }
+            // An interval overlapping the user's clear action may include old I/O.
+            if let start = activityStart, time >= start { activityStart = nil }
+            if visible, page == .processTotals { updateReport() }
+        }
+        checkpoint(at: time)
         if !tracker.ongoing.isEmpty {
             saveProgress(tracker.advance(result.sample, active: active))
         }
@@ -302,6 +347,8 @@ final class Monitor {
 
     func finishTracking() {
         saveProgress(tracker.advance(nil, active: []))
+        checkpoint(at: Date().timeIntervalSince1970, force: true)
+        archive?.finish()
     }
 
     func clearHistory() {

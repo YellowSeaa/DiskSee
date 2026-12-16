@@ -56,6 +56,32 @@ struct ProcessSnapshot {
     let absoluteTime: UInt64
     var entries: [pid_t: ProcessValues]
 
+    func changes(since previous: Self, name: (ProcessIdentity) -> String) -> ProcessInterval? {
+        let elapsed = time - previous.time
+        guard elapsed > 0, elapsed <= 30, absoluteTime > previous.absoluteTime,
+              !entries.isEmpty, !previous.entries.isEmpty else { return nil }
+        var result = [ProcessUsage]()
+        for (pid, item) in entries {
+            let read: UInt64
+            let write: UInt64
+            if let old = previous.entries[pid], old.start == item.start {
+                // A reset in one counter must not erase a valid delta in the other.
+                read = item.read >= old.read ? item.read - old.read : 0
+                write = item.write >= old.write ? item.write - old.write : 0
+            } else if item.start > previous.absoluteTime {
+                read = item.read
+                write = item.write
+            } else {
+                continue
+            }
+            guard read != 0 || write != 0 else { continue }
+            let identity = ProcessIdentity(pid: pid, start: item.start)
+            result.append(ProcessUsage(id: identity, name: name(identity),
+                                       read: Double(read), write: Double(write)))
+        }
+        return ProcessInterval(duration: elapsed, changes: result)
+    }
+
     static func capture(time: TimeInterval) -> Self {
         let absoluteTime = mach_absolute_time()
         let capacity = max(128, Int(proc_listallpids(nil, 0)) + 128)
@@ -80,13 +106,27 @@ struct ProcessSnapshot {
 
 public struct ProcessTracker {
     private var snapshots: [ProcessSnapshot] = []
+    private var names = [pid_t: (start: UInt64, name: String)]()
     public var lastTime: TimeInterval? { snapshots.last?.time }
     public init() {}
 
-    public mutating func update(at time: TimeInterval) {
+    @discardableResult
+    public mutating func update(at time: TimeInterval) -> ProcessInterval? {
         // Keep fine detail for live rankings and sparse checkpoints for alert context.
-        if snapshots.count >= 2, let last = lastTime, time - last < 0.5 { return }
-        append(.capture(time: time))
+        if snapshots.count >= 2, let last = lastTime, time - last < 0.5 { return nil }
+        let current = ProcessSnapshot.capture(time: time)
+        let previous = snapshots.last
+        append(current)
+        guard let previous else { return nil }
+        if names.count > max(512, current.entries.count * 2) {
+            names = names.filter { current.entries[$0.key]?.start == $0.value.start }
+        }
+        return current.changes(since: previous) { identity in
+            if let known = names[identity.pid], known.start == identity.start { return known.name }
+            let title = Self.name(of: identity.pid)
+            names[identity.pid] = (identity.start, title)
+            return title
+        }
     }
 
     mutating func append(_ entry: ProcessSnapshot) {
@@ -137,7 +177,7 @@ public struct ProcessTracker {
             top.insert((pid, score), at: index)
             if top.count > count { top.removeLast() }
         }
-        return top.map { ProcessHit(id: $0.pid, name: name(of: $0.pid), ranking: ranking, value: $0.value) }
+        return top.map { ProcessHit(id: $0.pid, name: Self.name(of: $0.pid), ranking: ranking, value: $0.value) }
     }
 
     public func evidence(for finding: Finding, context: Rates?) -> ProcessHit? {
@@ -151,7 +191,7 @@ public struct ProcessTracker {
         return hit?.isRelevant(to: context) == true ? hit : nil
     }
 
-    private func name(of pid: pid_t) -> String {
+    private static func name(of pid: pid_t) -> String {
         var buffer = [UInt8](repeating: 0, count: 256)
         let length = buffer.withUnsafeMutableBytes { proc_name(pid, $0.baseAddress, UInt32($0.count)) }
         return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : "进程 \(pid)"

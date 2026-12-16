@@ -69,7 +69,7 @@ public struct Rates: Codable, Sendable, Equatable {
     }
 }
 
-public struct Sample: Sendable {
+public struct Sample: Codable, Sendable {
     public let time: TimeInterval
     public let duration: TimeInterval
     public let disk: Rates?

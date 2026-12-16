@@ -12,7 +12,7 @@ enum MenuLayout: String, CaseIterable, Codable, Sendable {
         case .write: "只看写入"
         case .combined: "读写合计"
         case .activity: "活动图"
-        case .capacity: "启动盘占用"
+        case .capacity: "磁盘占用"
         case .icon: "仅图标"
         }
     }
@@ -25,7 +25,7 @@ enum MenuLayout: String, CaseIterable, Codable, Sendable {
         case .write: "仅显示写入速度。其他检测仍按原设置运行。"
         case .combined: "I/O 是当前读取速度和写入速度之和。"
         case .activity: "最近 30 秒，上方是读取，下方是写入。两行共用同一刻度。"
-        case .capacity: "显示启动盘已用空间的百分比。点开面板可查看实时读写。"
+        case .capacity: "显示安装 macOS 的磁盘用了多少空间。点开面板可查看剩余容量。"
         case .icon: "仅显示磁盘图标。把指针移到图标上可查看实时速度。"
         }
     }

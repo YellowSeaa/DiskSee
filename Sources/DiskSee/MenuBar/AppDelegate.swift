@@ -3,7 +3,7 @@ import UserNotifications
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
-    let monitor = Monitor()
+    let monitor = Monitor(archive: .application)
     private let popover = NSPopover()
     private var item: NSStatusItem!
     private let readout = StatusReadout()
@@ -49,7 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     @objc private func woke() { monitor.afterWake() }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if item != nil { show(.dashboard) }
+        if popover.isShown {
+            popover.contentViewController?.view.window?.makeKey()
+        } else if item != nil {
+            show(.dashboard)
+        }
         return false
     }
 
@@ -62,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
             let menu = NSMenu()
             menu.addItem(withTitle: "打开活动监视器", action: #selector(activityMonitor), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "进程累计读写", action: #selector(processTotals), keyEquivalent: "").target = self
             menu.addItem(withTitle: "异常记录", action: #selector(history), keyEquivalent: "").target = self
             let styles = NSMenu()
             for layout in MenuLayout.allCases {
@@ -98,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     @objc private func menuStyle() { show(.menuStyle) }
     @objc private func settings() { show(.settings) }
+    @objc private func processTotals() { show(.processTotals) }
     @objc private func history() { show(.history) }
 
     private func show(_ page: PanelPage) {
@@ -122,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         readout.update(item: item, display: monitor.menuDisplay)
         var info = "读取 \(Quantity(rates?.read, rate: true).text)   写入 \(Quantity(rates?.write, rate: true).text)"
         if case .used(let percent) = monitor.menuDisplay.value, let percent {
-            info = "启动盘已用 \(percent)%   " + info
+            info = "系统磁盘已用 \(percent)%   " + info
         }
         let detail = monitor.active.first?.detail ?? (monitor.unread ? "有新的异常记录" : "点击查看详情，右键切换菜单栏样式")
         button.toolTip = "DiskSee  ·  \(info)\n\(detail)"

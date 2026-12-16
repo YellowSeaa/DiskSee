@@ -58,6 +58,31 @@ func renderPreviews() {
     capture("dashboard")
     capture("dashboard-dark", dark: true)
     capture("settings", .settings)
+    monitor.preferences.setShortcuts([.fiveMinutes, .hour, .day])
+    capture("time-ranges", .timeRanges)
+    capture("time-ranges-dark", .timeRanges, dark: true)
+    monitor.preferences.setShortcuts(RangeChoice.defaults)
+    monitor.range = .minute
+    let usage: [(String, Double, Double)] = [
+        ("Photos", 18.2, 12.4), ("fileproviderd", 3.1, 8.54), ("Safari", 4.72, 2.93),
+        ("mdworker", 6.27, 1.1), ("backupd", 12.8, 0.932), ("Preview", 1.75, 0.57),
+        ("Mail", 0.42, 0.301), ("mdworker", 0.91, 0.127), ("Notes", 0.25, 0.087)
+    ]
+    let items = usage.enumerated().map { index, value in
+        ProcessUsage(id: ProcessIdentity(pid: Int32(1480 + 129 * index), start: 1),
+                     name: value.0, read: value.1 * GB, write: value.2 * GB)
+    }
+    monitor.page = .processTotals
+    monitor.report = ProcessReport(rows: items, observed: 19 * 3600 + 23 * 60)
+    capture("process-totals", .processTotals)
+    capture("process-totals-dark", .processTotals, dark: true)
+    let now = Date()
+    monitor.processPeriod = .custom(start: now.addingTimeInterval(-7200), end: now)
+    monitor.report = ProcessReport(rows: items, observed: 7080)
+    capture("process-custom", .processTotals)
+    monitor.processPeriod = .recent(.day)
+    monitor.report = ProcessReport()
+    capture("process-empty", .processTotals)
     capture("empty", .history)
     // Keep documentation timestamps stable when regenerating the same examples.
     let date = Calendar(identifier: .gregorian).date(from:

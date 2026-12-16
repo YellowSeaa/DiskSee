@@ -7,6 +7,7 @@ actor Sampler {
     private var tracker = ProcessTracker()
     private var capacity: Capacity?
     private var capacityTime = -Double.infinity
+    private var wallOffset: Double?
     func rankings() -> (rows: [Ranking: [ProcessHit]], span: Double) {
         let rows = [Ranking.write: tracker.top(.write), .read: tracker.top(.read),
                     .memory: tracker.top(.memory), .growth: tracker.top(.growth, over: 300)]
@@ -14,11 +15,15 @@ actor Sampler {
     }
 
     func tick(rules: Rules, dashboard: Bool, reset: Bool) -> Update {
-        if reset { meter = RateMeter() }
         let input = SystemProbe.read()
         let now = input.time
+        // Keep monotonic durations for all speed/alert calculations. Anchor the
+        // timeline once per uninterrupted session so sleep is a gap on the chart.
+        let offset = Date().timeIntervalSince1970 - now
+        if reset || abs(offset - (wallOffset ?? offset)) > 2 { meter = RateMeter() }
         let sample = meter.measure(input)
         if sample == nil {
+            wallOffset = offset
             detector.reset()
             tracker = ProcessTracker()
             capacityTime = -.infinity
@@ -35,8 +40,9 @@ actor Sampler {
             (disk?.operations ?? 0) >= 1_000 || (sample?.swapOut ?? 0) > 0
         let interval = dashboard ? 1.9 : busy ? 5.9 : 9.9
         var result: (rows: [Ranking: [ProcessHit]], span: Double)?
+        var changes: ProcessInterval?
         if now - (tracker.lastTime ?? -.infinity) >= interval || !detection.started.isEmpty {
-            tracker.update(at: now)
+            changes = tracker.update(at: now)
             if dashboard { result = rankings() }
         }
         let incidents = detection.started.map {
@@ -44,8 +50,13 @@ actor Sampler {
             return Incident(finding: $0, process: tracker.evidence(for: $0, context: context),
                             pressure: input.memory.pressure, swapUsed: sample?.swapUsed, context: context)
         }
-        return Update(sample: sample, capacity: capacity,
+        let time = now + (wallOffset ?? offset)
+        let chartSample = sample.map {
+            Sample(time: time, duration: $0.duration, disk: $0.disk, swapOut: $0.swapOut,
+                   swapUsed: $0.swapUsed, pressure: $0.pressure)
+        }
+        return Update(sample: chartSample, capacity: capacity,
                       detection: detection, incidents: incidents, processes: result?.rows,
-                      growthSpan: result?.span ?? 0)
+                      growthSpan: result?.span ?? 0, wallTime: time, processInterval: changes)
     }
 }

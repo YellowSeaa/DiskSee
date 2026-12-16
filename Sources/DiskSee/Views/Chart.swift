@@ -27,13 +27,13 @@ struct ThroughputCard: View {
             }
             .frame(height: 57)
             .padding(.bottom, 10)
-            TrafficChart(window: monitor.chart, selected: selected,
+            TrafficChart(window: monitor.chart, requested: Double(monitor.range.rawValue), selected: selected,
                          time: selected.map { monitor.chartDate.addingTimeInterval($0.time - monitor.chart.end) },
                          markers: monitor.markers, inspect: inspect, openIncident: { monitor.showIncident($0) })
                 .frame(height: 100)
             Spacer(minLength: 10)
             HStack {
-                Segments(values: RangeChoice.allCases, selection: $monitor.range, width: 52) { $0.label }
+                Segments(values: monitor.preferences.shortcuts, selection: $monitor.range, width: 63) { $0.label }
                 Spacer()
                 HStack(spacing: 4) {
                     Image(systemName: "waveform.path").font(.system(size: 12, weight: .semibold))
@@ -80,6 +80,7 @@ struct ThroughputCard: View {
 /// identity and are redrawn once per sample, not on every pointer event.
 struct TrafficChart: View {
     let window: ActivityWindow
+    var requested: Double?
     var selected: Sample?
     var time: Date?
     var archived = false
@@ -108,7 +109,10 @@ struct TrafficChart: View {
             seconds.truncatingRemainder(dividingBy: 60) == 0
                 ? "\(Int(seconds / 60)) 分钟前"
                 : "\(Int(seconds / 60)) 分 \(Int(seconds) % 60) 秒前"
-        default: "1 小时前"
+        default:
+            Int(seconds) % 3600 == 0
+                ? "\(Int(seconds / 3600)) 小时前"
+                : "\(Int(seconds / 3600)) 小时 \(Int(seconds) / 60 % 60) 分前"
         }
     }
 
@@ -166,6 +170,10 @@ struct TrafficChart: View {
                         .foregroundStyle(Palette.accent)
                         .padding(.horizontal, 6)
                         .background(Palette.accent.opacity(0.09), in: Capsule())
+                } else if let requested, window.observed > 0, window.observed < requested - 3 {
+                    Text("已记录 " + observedTime(window.observed))
+                        .lineLimit(1)
+                        .help("只统计有采样数据的时间。曲线会随记录增长而展开。")
                 } else {
                     Text(ago(window.seconds / 2))
                 }

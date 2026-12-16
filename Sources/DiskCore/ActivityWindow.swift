@@ -1,22 +1,32 @@
 import Foundation
 
-/// A slice advances its lower bound without moving an hour of samples every tick.
+/// A slice advances its lower bound without moving the entire history every tick.
 /// Occasionally release the unused prefix so the backing allocation stays bounded.
-public struct SampleHistory {
+public struct SampleHistory: Sendable {
+    private let retention: Double
     public private(set) var samples = ArraySlice<Sample>()
 
-    public init() {}
+    public init(retention: Double = 3600) { self.retention = max(1, retention) }
 
     public mutating func append(_ sample: Sample) {
         if let last = samples.last, last.time >= sample.time { reset() }
         samples.append(sample)
-        while let first = samples.first, first.time <= sample.time - 3600 {
+        prune(at: sample.time)
+    }
+
+    public mutating func prune(at time: Double) {
+        if let last = samples.last, last.time > time + 1 { reset() }
+        while let first = samples.first, first.time <= time - retention {
             samples.removeFirst()
         }
-        if samples.startIndex >= 512 { samples = Array(samples)[...] }
+        if samples.startIndex >= max(512, samples.count / 10) { samples = Array(samples)[...] }
     }
 
     public mutating func reset() { samples = [] }
+
+    public func records(since time: Double) -> [Sample] {
+        Array(samples[lowerBound(time.nextUp)...])
+    }
 
     public func nearest(to time: Double) -> Sample? {
         guard let first = samples.first, let last = samples.last,

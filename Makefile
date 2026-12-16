@@ -35,6 +35,8 @@ screenshots: preview
 	cp .build/previews/growth.png Docs/Images/Growth.png
 	cp .build/previews/menu-style.png Docs/Images/MenuStyles.png
 	cp .build/previews/menu-style-dark.png Docs/Images/MenuStyles-Dark.png
+	cp .build/previews/time-ranges.png Docs/Images/TimeRanges.png
+	cp .build/previews/process-totals-dark.png Docs/Images/ProcessTotals.png
 
 DURATION ?= 30
 profile:

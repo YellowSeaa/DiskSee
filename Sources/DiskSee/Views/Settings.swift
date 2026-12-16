@@ -6,7 +6,7 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 Button { monitor.page = .menuStyle } label: {
                     HStack(spacing: 9) {
                         Text("菜单栏样式").font(.system(size: 13, weight: .semibold))
@@ -21,7 +21,22 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(monitor.preferences.menu.layout.title)
                 .help("选择菜单栏布局、磁盘图标和读写标记")
-                VStack(spacing: 12) {
+                Button { monitor.page = .timeRanges } label: {
+                    HStack(spacing: 8) {
+                        Text("时间与记录").font(.system(size: 13, weight: .semibold))
+                        Spacer(minLength: 4)
+                        Text(monitor.preferences.shortcuts.map(\.label).joined(separator: " · "))
+                            .font(.system(size: 11.5)).foregroundStyle(Palette.muted)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                    }
+                    .padding(.horizontal, 15).frame(height: 46).tile()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("自定义三个快捷时段，管理最近 24 小时的本机记录")
+                VStack(spacing: 10) {
                     HStack {
                         Text("检测灵敏度").font(.system(size: 13, weight: .semibold))
                         Spacer()
@@ -44,8 +59,8 @@ struct SettingsView: View {
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(15).tile()
-                VStack(spacing: 12) {
+                .padding(.horizontal, 15).padding(.vertical, 13).tile()
+                VStack(spacing: 10) {
                     setting("发送系统通知", detail: monitor.notificationMessage,
                             isOn: Binding(get: { monitor.preferences.notifications },
                                           set: { monitor.changeNotifications($0) }))
@@ -54,7 +69,7 @@ struct SettingsView: View {
                             isOn: Binding(get: { monitor.loginEnabled }, set: { monitor.changeLogin($0) }))
                         .disabled(monitor.changingLogin)
                 }
-                .padding(15).tile()
+                .padding(.horizontal, 15).padding(.vertical, 13).tile()
                 HStack {
                     Text("DiskSee " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")).numeric(size: 11)
                     Spacer()

@@ -12,12 +12,12 @@ Use a Mac with macOS 14 or newer and a Swift 6 toolchain. The Swift package has 
 
 | Path | Purpose |
 | --- | --- |
-| [Sources/DiskCore](Sources/DiskCore) | Device counters, time windows, detection rules, process rankings and saved traces |
+| [Sources/DiskCore](Sources/DiskCore) | Device counters, time windows, detection rules, live rankings, process totals and saved traces |
 | [Sources/DiskSee/MenuBar](Sources/DiskSee/MenuBar) | AppKit status item, menu, popover and notification handling |
-| [Sources/DiskSee/Monitoring](Sources/DiskSee/Monitoring) | Sampling loop, app state, preferences and incident history |
+| [Sources/DiskSee/Monitoring](Sources/DiskSee/Monitoring) | Sampling loop, app state, chart ranges, local history and incident tracking |
 | [Sources/DiskSee/Views](Sources/DiskSee/Views) | SwiftUI panels, charts, formatting and shared styles |
 | [Tests/DiskCoreTests](Tests/DiskCoreTests) | Synthetic activity patterns and a live sampling test |
-| [Tests/DiskSeeTests](Tests/DiskSeeTests) | Preferences migration, incident persistence and filtered history |
+| [Tests/DiskSeeTests](Tests/DiskSeeTests) | Preferences migration, archive recovery, process filters and incident history |
 | [Scripts](Scripts) and [Resources](Resources) | Packaging, icon generation, test runner and bundle properties |
 
 1. Make a branch for one change. Include a regression test when changing how activity is measured or classified. Synthetic samples let you reproduce large bursts without writing large files.

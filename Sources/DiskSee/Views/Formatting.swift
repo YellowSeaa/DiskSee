@@ -91,3 +91,11 @@ extension Metric {
         }
     }
 }
+
+func observedTime(_ duration: TimeInterval) -> String {
+    let seconds = max(0, Int(duration.rounded()))
+    if seconds < 60 { return "\(seconds) 秒" }
+    let minutes = seconds / 60
+    if minutes < 60 { return "\(minutes) 分" + (seconds % 60 == 0 ? "钟" : " \(seconds % 60) 秒") }
+    return "\(minutes / 60) 小时" + (minutes % 60 == 0 ? "" : " \(minutes % 60) 分")
+}
