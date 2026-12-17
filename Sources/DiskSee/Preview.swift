@@ -76,6 +76,8 @@ func renderPreviews() {
     monitor.report = ProcessReport(rows: items, observed: 19 * 3600 + 23 * 60)
     capture("process-totals", .processTotals)
     capture("process-totals-dark", .processTotals, dark: true)
+    monitor.report = ProcessReport(rows: items, observed: 19 * 3600, excludedInvalidIO: true)
+    capture("process-excluded", .processTotals)
     let now = Date()
     monitor.processPeriod = .custom(start: now.addingTimeInterval(-7200), end: now)
     monitor.report = ProcessReport(rows: items, observed: 7080)

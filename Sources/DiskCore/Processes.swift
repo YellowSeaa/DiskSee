@@ -11,11 +11,35 @@ public struct ProcessHit: Identifiable, Codable, Sendable, Equatable {
     public let ranking: Ranking
     public let value: Double
 
+    /// Earlier releases may have attached an impossible I/O rate to an
+    /// otherwise valid incident. Memory readings aren't I/O rates.
+    public var hasValidAmount: Bool {
+        guard value.isFinite, value >= 0 else { return false }
+        switch ranking {
+        case .read, .write: return value <= ProcessIO.maximumRate
+        case .activity: return value <= 2 * ProcessIO.maximumRate
+        case .memory, .growth: return true
+        }
+    }
+
     public init(id: pid_t, name: String, ranking: Ranking, value: Double) {
         self.id = id
         self.name = name
         self.ranking = ranking
         self.value = value
+    }
+}
+
+/// Check each direction independently, before averaging or splitting a scan.
+/// A negative correction can appear as a UInt64 just below 2^64. One TiB/s
+/// per process per direction leaves ample headroom for real bursts. Only
+/// the change is checked, never the lifetime counter or a report total.
+enum ProcessIO {
+    static let maximumRate = Double(1 << 40)
+
+    static func checked(_ bytes: Double, over seconds: Double) -> Double {
+        guard bytes.isFinite, bytes >= 0, bytes <= maximumRate * seconds else { return 0 }
+        return bytes
     }
 }
 
@@ -25,29 +49,30 @@ struct ProcessValues {
     let write: UInt64
     let memory: UInt64
 
+    /// Both live rankings and cumulative history use the same integer deltas.
+    /// Subtract before converting to Double so a large baseline stays precise.
+    func delta(since previous: Self?, windowStart: UInt64) -> (read: Double, write: Double) {
+        if let previous, start == previous.start {
+            return (read >= previous.read ? Double(read - previous.read) : 0,
+                    write >= previous.write ? Double(write - previous.write) : 0)
+        }
+        // Only a process born within this window can safely start at zero.
+        guard start > windowStart else { return (0, 0) }
+        return (Double(read), Double(write))
+    }
+
     func value(_ ranking: Ranking, since previous: ProcessValues?, elapsed: Double,
                windowStart: UInt64 = .max) -> Double {
         if ranking == .memory { return Double(memory) }
-        guard elapsed > 0 else { return 0 }
-        // Counters for processes born during the window start at zero. A missing
-        // observation of an older process must never introduce lifetime traffic.
-        if start > windowStart {
-            switch ranking {
-            case .read: return Double(read) / elapsed
-            case .write: return Double(write) / elapsed
-            case .activity: return (Double(read) + Double(write)) / elapsed
-            default: return 0
-            }
+        guard elapsed.isFinite, elapsed > 0 else { return 0 }
+        if ranking == .growth {
+            guard let previous, start == previous.start else { return 0 }
+            return max(0, Double(memory) - Double(previous.memory))
         }
-        guard let previous, start == previous.start else { return 0 }
-        switch ranking {
-        case .memory: return Double(memory)
-        case .growth: return max(0, Double(memory) - Double(previous.memory))
-        case .read, .write, .activity:
-            let r = max(0, Double(read) - Double(previous.read))
-            let w = max(0, Double(write) - Double(previous.write))
-            return (ranking == .read ? r : ranking == .write ? w : r + w) / elapsed
-        }
+        let bytes = delta(since: previous, windowStart: windowStart)
+        let r = ProcessIO.checked(bytes.read, over: elapsed)
+        let w = ProcessIO.checked(bytes.write, over: elapsed)
+        return (ranking == .read ? r : ranking == .write ? w : r + w) / elapsed
     }
 }
 
@@ -62,22 +87,11 @@ struct ProcessSnapshot {
               !entries.isEmpty, !previous.entries.isEmpty else { return nil }
         var result = [ProcessUsage]()
         for (pid, item) in entries {
-            let read: UInt64
-            let write: UInt64
-            if let old = previous.entries[pid], old.start == item.start {
-                // A reset in one counter must not erase a valid delta in the other.
-                read = item.read >= old.read ? item.read - old.read : 0
-                write = item.write >= old.write ? item.write - old.write : 0
-            } else if item.start > previous.absoluteTime {
-                read = item.read
-                write = item.write
-            } else {
-                continue
-            }
-            guard read != 0 || write != 0 else { continue }
+            let bytes = item.delta(since: previous.entries[pid], windowStart: previous.absoluteTime)
+            guard bytes.read != 0 || bytes.write != 0 else { continue }
             let identity = ProcessIdentity(pid: pid, start: item.start)
             result.append(ProcessUsage(id: identity, name: name(identity),
-                                       read: Double(read), write: Double(write)))
+                                       read: bytes.read, write: bytes.write))
         }
         return ProcessInterval(duration: elapsed, changes: result)
     }
@@ -202,6 +216,7 @@ extension ProcessHit {
     // Ignore a barely active process if most traffic is invisible to this user.
     // VM growth is a separate observation, not a measure of swap bytes.
     func isRelevant(to rates: Rates?) -> Bool {
+        guard hasValidAmount else { return false }
         switch ranking {
         case .growth: return value >= 32 * MB
         case .memory: return false

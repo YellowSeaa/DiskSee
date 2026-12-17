@@ -133,7 +133,9 @@ struct ProcessTotalsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .tile()
-            Text("仅统计可见进程，含已退出的进程。时段边界按分钟估算。")
+            Text(report?.excludedInvalidIO == true
+                 ? "已跳过异常计数，所选时段的累计量可能偏低。"
+                 : "仅统计可见进程，含已退出的进程。时段边界按分钟估算。")
                 .font(.system(size: 11)).foregroundStyle(Palette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 3).fixedSize(horizontal: false, vertical: true)

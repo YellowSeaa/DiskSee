@@ -201,3 +201,36 @@ private func withMonitor(_ body: @MainActor (Monitor, UserDefaults, UsageArchive
         #expect(monitor.totalRead == 6 * MB)
     }
 }
+
+@Test @MainActor func legacyWrappedWriteDoesNotDistortGroupedRowsOrTotals() async throws {
+    try await withMonitor { _, _, archive, folder in
+        // Original v1.3.0 shape without an exclusion flag. Keep the on-disk
+        // fixture unchanged, even when the user opens the app repeatedly.
+        let legacy = """
+        {"samples":[],"minutes":[{"start":1799999940,"end":1800000000,"observed":60,"rows":[
+          {"source":{"id":{"pid":42,"start":1},"name":"Worker"},"read":3000,"write":18446744073709518848},
+          {"source":{"id":{"pid":43,"start":2},"name":"Worker"},"read":4000,"write":1500},
+          {"source":{"id":{"pid":44,"start":3},"name":"Other"},"read":1,"write":5000}
+        ]}]}
+        """
+        let data = try (Data(legacy.utf8) as NSData).compressed(using: .lzfse) as Data
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("1800000000000.disksee")
+        try data.write(to: file)
+        for _ in 0..<2 {
+            let loaded = await archive.load(at: 1_800_000_000)
+            #expect(!loaded.hadError)
+            let report = loaded.processes.report(seconds: 86400, endingAt: 1_800_000_000)
+            #expect(report.excludedInvalidIO)
+            let list = UsageList(report.rows, search: "", grouped: true, sort: .write)
+            #expect(list.rows.first?.item.name == "Other")
+            #expect(list.rows.last?.item.read == 7000)
+            #expect(list.rows.last?.item.write == 1500)
+            #expect(list.read == 7001)
+            #expect(list.write == 6500)
+            #expect(list.peak == 7000)
+        }
+        let original = try Data(contentsOf: file)
+        #expect(original == data)
+    }
+}

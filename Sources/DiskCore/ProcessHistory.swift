@@ -41,6 +41,24 @@ public struct ProcessUsage: Identifiable, Equatable, Codable, Sendable {
     }
 
     public var total: Double { read + write }
+
+    /// Reuse the original array on the normal path. A bad counter must not
+    /// invalidate other processes, or the other direction of the same row.
+    fileprivate static func checked(_ rows: [Self], over seconds: Double) -> (rows: [Self], excluded: Bool) {
+        var result = rows
+        var excluded = false
+        for (i, row) in rows.enumerated() {
+            let read = ProcessIO.checked(row.read, over: seconds)
+            let write = ProcessIO.checked(row.write, over: seconds)
+            if read != row.read || write != row.write {
+                result[i].read = read
+                result[i].write = write
+                excluded = true
+            }
+        }
+        if excluded { result.removeAll { $0.read == 0 && $0.write == 0 } }
+        return (result, excluded)
+    }
 }
 
 /// Byte deltas from two consecutive successful scans, including processes
@@ -48,10 +66,11 @@ public struct ProcessUsage: Identifiable, Equatable, Codable, Sendable {
 public struct ProcessInterval: Sendable {
     public let duration: Double
     public let changes: [ProcessUsage]
+    fileprivate let excluded: Bool
 
     public init(duration: Double, changes: [ProcessUsage]) {
         self.duration = duration
-        self.changes = changes
+        (self.changes, excluded) = ProcessUsage.checked(changes, over: duration)
     }
 }
 
@@ -59,11 +78,13 @@ public struct ProcessReport: Sendable {
     public let rows: [ProcessUsage]
     public let observed: Double
     public let end: Double
+    public let excludedInvalidIO: Bool
 
-    public init(rows: [ProcessUsage] = [], observed: Double = 0, end: Double = 0) {
+    public init(rows: [ProcessUsage] = [], observed: Double = 0, end: Double = 0, excludedInvalidIO: Bool = false) {
         self.rows = rows
         self.observed = observed
         self.end = end
+        self.excludedInvalidIO = excludedInvalidIO
     }
 }
 
@@ -89,11 +110,14 @@ public struct ProcessMinute: Codable, Sendable {
     public let end: Double
     public let observed: Double
     public let rows: [ProcessUsage]
+    // Optional so 1.3.0 archives remain decodable.
+    var excluded: Bool?
 
     fileprivate func contribute(from lower: Double, through upper: Double,
-                                 to totals: inout [ProcessIdentity: ProcessUsage]) -> Double {
+                                 to totals: inout [ProcessIdentity: ProcessUsage], excludedAny: inout Bool) -> Double {
         let overlap = min(upper, end) - max(lower, start)
         guard overlap > 0, end > start else { return 0 }
+        if excluded == true { excludedAny = true }
         let fraction = overlap / (end - start)
         for row in rows { totals.add(row, fraction: fraction) }
         return observed * fraction
@@ -108,13 +132,15 @@ public struct ProcessHistory: Sendable {
     private var lastMinute = [ProcessIdentity: ProcessUsage]()
     private var start = 0.0
     private var observed = 0.0
+    private var excluded = false
     public private(set) var end: Double?
 
     public init() {}
 
     private var current: ProcessMinute? {
         guard let end, observed > 0 else { return nil }
-        return ProcessMinute(start: start, end: end, observed: observed, rows: Array(pending.values))
+        return ProcessMinute(start: start, end: end, observed: observed, rows: Array(pending.values),
+                             excluded: excluded ? true : nil)
     }
 
     public mutating func seal() {
@@ -123,6 +149,7 @@ public struct ProcessHistory: Sendable {
         swap(&pending, &lastMinute)
         pending.removeAll(keepingCapacity: true)
         observed = 0
+        excluded = false
     }
 
     public mutating func append(_ interval: ProcessInterval, endingAt time: Double) {
@@ -136,7 +163,8 @@ public struct ProcessHistory: Sendable {
         // count and apportion it by actual elapsed time on both sides.
         let first = max(left, end ?? left)
         let duration = time - first
-        recent.append(ProcessMinute(start: first, end: time, observed: duration, rows: interval.changes))
+        recent.append(ProcessMinute(start: first, end: time, observed: duration, rows: interval.changes,
+                                    excluded: interval.excluded ? true : nil))
         var cursor = first
         while cursor < time {
             if observed == 0 { start = cursor }
@@ -149,6 +177,7 @@ public struct ProcessHistory: Sendable {
                 pending.add(row, fraction: fraction, reusing: lastMinute[row.id])
             }
             observed += seconds
+            excluded = excluded || interval.excluded
             end = next
             if next == boundary { seal() }
             cursor = next
@@ -170,13 +199,16 @@ public struct ProcessHistory: Sendable {
         let lower = time - min(seconds, Self.retention)
         var totals = [ProcessIdentity: ProcessUsage]()
         var covered = 0.0
+        var excludedAny = false
         let fine = recent.first.map { $0.start <= lower } ?? false
-        if !fine, let current { covered += current.contribute(from: lower, through: time, to: &totals) }
+        if !fine, let current {
+            covered += current.contribute(from: lower, through: time, to: &totals, excludedAny: &excludedAny)
+        }
         for minute in (fine ? recent : minutes).reversed() {
             if minute.end <= lower { break }
-            covered += minute.contribute(from: lower, through: time, to: &totals)
+            covered += minute.contribute(from: lower, through: time, to: &totals, excludedAny: &excludedAny)
         }
-        return ProcessReport(rows: Array(totals.values), observed: covered, end: time)
+        return ProcessReport(rows: Array(totals.values), observed: covered, end: time, excludedInvalidIO: excludedAny)
     }
 
     public func records(since time: Double) -> [ProcessMinute] {
@@ -191,11 +223,16 @@ public struct ProcessHistory: Sendable {
 
     public mutating func restore(_ saved: [ProcessMinute], at time: Double) {
         for minute in saved where minute.end <= time && minute.end > time - Self.retention &&
-            minute.end > minute.start && minute.start >= (end ?? -.infinity) - 0.001 {
+            minute.end > minute.start && minute.start >= (end ?? -.infinity) - 0.001 &&
+            minute.observed > 0 && minute.observed <= minute.end - minute.start + 0.001 {
             start = minute.start
             end = minute.end
             observed = minute.observed
-            for row in minute.rows {
+            // Validate before clipping the first/last minute of a report. Never
+            // rewrite the user's archive just to correct one bad direction.
+            let checked = ProcessUsage.checked(minute.rows, over: minute.observed)
+            excluded = minute.excluded == true || checked.excluded
+            for row in checked.rows {
                 pending.add(row, fraction: 1, reusing: lastMinute[row.id])
             }
             seal()

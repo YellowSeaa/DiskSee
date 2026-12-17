@@ -83,7 +83,8 @@ Click **累计** beside the live process ranking, or right-click the menu bar it
 
 - Click **读取**, **写入** or **进程 · 合计** to sort by bytes read, written or combined. Search by name or PID to filter both the rows and the totals.
 - Turn on **合并同名** to combine processes with the same name. Exited processes retain the traffic observed while they were running.
-- **已记录** shows the actual time covered. Sleep, downtime and activity before upgrading cannot be reconstructed. Partial minutes are estimated. Per-process counters may differ from physical disk I/O.
+- **已记录** shows the actual time covered. Sleep, downtime and activity before recording began cannot be reconstructed. Partial minutes are estimated. Per-process counters may differ from physical disk I/O.
+- **已跳过异常计数** means an invalid counter was excluded from the selected period. DiskSee also checks existing history on load. You can keep your saved records.
 
 ## Using DiskSee
 

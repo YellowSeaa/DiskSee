@@ -120,7 +120,8 @@ struct HistoryView: View {
                             .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted)
                     }
                     Text(event.finding.description(archived: true)).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
-                    if let process = event.process, event.context != nil || process.ranking == .growth {
+                    if let process = event.process, process.hasValidAmount,
+                       event.context != nil || process.ranking == .growth {
                         HStack(spacing: 5) {
                             Text("同期\(process.ranking.rawValue)较高")
                             Text(process.name).lineLimit(1).truncationMode(.middle)
